@@ -1,0 +1,12 @@
+{
+  "name": "applymate-database-tests",
+  "private": true,
+  "type": "module",
+  "description": "Offline tests of the Supabase migrations on PostgreSQL (PGlite). No Docker, never touches the live project.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.6.3"
+  }
+}

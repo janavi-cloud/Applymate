@@ -8,7 +8,7 @@ them to your saved profile, and fills only the values you approve. Gemini
 drafts answers to custom questions from your verified information, and you can
 dictate answers by voice. You always review the form and submit it yourself.
 
-> **Status:** Phase 1 of 15 (project setup) is complete. See
+> **Status:** Phases 1–2 of 15 (project setup, database) are complete. See
 > [docs/PROGRESS.md](docs/PROGRESS.md) for what works today.
 
 ## Repository layout
@@ -18,6 +18,9 @@ Applymate/
 ├── frontend/          React 19 + Vite 8 + Tailwind CSS 4 web app (JavaScript)
 ├── backend/           FastAPI backend (Python 3.11)
 ├── chrome-extension/  Manifest V3 browser extension
+├── supabase/
+│   ├── migrations/    SQL migrations (tables, RLS, storage), applied in order
+│   └── tests/         Offline migration tests on PostgreSQL (PGlite, no Docker)
 ├── docs/              Plan, progress, architecture, API and test reports
 ├── .env.example       Reference list of every environment variable
 └── README.md
@@ -99,6 +102,8 @@ key in the frontend or the extension.
 ```powershell
 cd backend;  .venv\Scripts\python -m pytest
 cd frontend; npm run lint; npm run build
+cd supabase\tests; npm install; npm test                  # migrations, offline
+cd backend;  .venv\Scripts\python -m scripts.verify_database  # live RLS check
 ```
 
 Results are recorded in [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md).

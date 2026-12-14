@@ -105,3 +105,64 @@ interactive calls must set a low thinking level (Phase 7).
 | Commit `5f0fb40` scanned for the 4 real key values and key patterns | None found |
 | `frontend/dist` contains Supabase secret key / Gemini key | Absent / absent |
 | `frontend/dist` contains publishable key | Present (public by design) |
+
+## Phase 2 — offline migration tests — 2026-12-14
+
+Command: `cd supabase/tests; npm install; npm test`.
+Engine: PGlite 0.6.3 (reports PostgreSQL 19.0) with a stand-in for Supabase's
+`anon` / `authenticated` / `service_role` / `supabase_auth_admin` roles,
+`auth.users`, `auth.uid()`, `storage.buckets`, `storage.objects`,
+`storage.foldername()` and Supabase's default grants on new public tables.
+
+**Result: 106 passed, 0 failed.**
+
+| Group | Checks | Result |
+| --- | --- | --- |
+| Each migration applies; no DROP/TRUNCATE/DELETE/ALTER of existing tables; re-run is refused | 9 | Pass |
+| 8 tables, RLS on all, 3 policies on `profiles` and 4 on each other table; bucket private/5 MB/PDF; 4 storage policies | 11 | Pass |
+| Sign-up trigger (fired by the Auth role with EXECUTE revoked): profile per user, email copied, name trimmed, NULL when missing, phone-only user | 4 | Pass |
+| anon cannot SELECT any of the 8 tables | 8 | Pass |
+| User A writes all tables + a file and reads each back | 10 | Pass |
+| User B: sees only own profile; cannot read/update A's profile or read/update/delete A's rows in 7 tables (23); cannot insert rows owned by A (8); cannot reassign own row to A; cannot link an answer to A's application | 34 | Pass |
+| Storage: B cannot list or upload into A's folder or the bucket root; B can upload to own folder; anon sees no files; B can create own rows | 6 | Pass |
+| Data rules: 16 invalid inputs rejected with the right error, valid "applied + date" accepted | 17 | Pass |
+| Trigger functions not callable by users; `updated_at` advances | 3 | Pass |
+| Deleting an application unlinks its answer; service_role sees all; deleting a user removes all their rows and nothing of others | 4 | Pass |
+
+First run: 104 passed, 1 failed. The failure was a test bug (a single
+`WITH ... INSERT ... UPDATE` cannot see its own inserted row, so nothing was
+updated); after splitting it into two statements, RLS refused the change.
+
+## Phase 2 — live database verification — 2026-12-14
+
+Project `bmaclttadutadjsmdcgd` (PostgreSQL 17.12), after applying the four
+migrations with `npx supabase@3.6.0 db push --remote=bmaclttadutadjsmdcgd --skip-vault --yes`.
+
+| Check | Result |
+| --- | --- |
+| `migration list --remote` | All 4 versions present locally and remotely |
+| Dry run after push | `upToDate: true`, nothing pending |
+| Data API tables | Exactly the 8 ApplyMate tables |
+| Storage buckets | Exactly `resumes` |
+
+Command: `cd backend; .venv\Scripts\python -m scripts.verify_database`.
+Two temporary users signed in with the publishable key (as the web app will);
+every request went through the real Data API and Storage API.
+
+**Result: 57 passed, 0 failed.**
+
+| Group | Checks | Result |
+| --- | --- | --- |
+| Bucket `resumes` private, 5 MB, PDF only | 3 | Pass |
+| Test users created and signed in | 1 | Pass |
+| Profile created automatically at sign-up | 1 | Pass |
+| anon refused on all 8 tables | 8 | Pass |
+| A writes all 8 tables + uploads a PDF, then reads each table back | 9 | Pass |
+| B: cannot read/update A's profile; cannot read/update/delete A's rows in 7 tables | 23 | Pass |
+| B: cannot create rows owned by A (2), link an answer to A's application, or reassign own row to A | 4 | Pass |
+| Storage: B cannot download, upload into, or list A's folder; non-PDF rejected; anon cannot download | 5 | Pass |
+| Data rules: "applied" needs a date; duplicate skill refused | 2 | Pass |
+| Clean-up: both users deleted, no rows left | 1 | Pass |
+
+Independent check after the run: 0 auth users, 0 rows in all 8 tables,
+`resumes` bucket empty.

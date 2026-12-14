@@ -27,7 +27,7 @@
 | --- | --- | --- |
 | React web app (`frontend/`) | Sign-in, profile, resume review, AI answers, voice, tracker | Setup check page only |
 | FastAPI (`backend/`) | Verifies Supabase tokens, owns all private data access, calls Gemini | `/health`, `/ready` |
-| Supabase | Postgres with RLS, Auth, resume Storage | Project exists; schema in Phase 2 |
+| Supabase | Postgres with RLS, Auth, resume Storage | Schema migrations in `supabase/migrations/` (Phase 2) |
 | Gemini | Question analysis and answer drafting from verified profile data | Phase 7 |
 | Chrome extension (`chrome-extension/`) | Detects fields, shows mappings, fills approved values | Manifest only |
 
