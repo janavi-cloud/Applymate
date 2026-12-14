@@ -2,7 +2,7 @@
 
 | # | Phase | Status |
 | --- | --- | --- |
-| 1 | Project initialization | **Complete in code; real Supabase key check waiting on user** |
+| 1 | Project initialization | **Complete and verified** (GitHub push blocked by account access, see below) |
 | 2 | Supabase database design | Not started |
 | 3 | FastAPI backend | Not started |
 | 4 | Authentication | Not started |
@@ -71,12 +71,44 @@ need a key.
   `http://127.0.0.1:5173` would have been blocked. Development now always allows
   both local Vite origins. Test added.
 
-### Pending (user action)
+### Verification with real credentials (2026-12-14)
 
-- Add `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY` to
-  `backend/.env` and `VITE_SUPABASE_ANON_KEY` to `frontend/.env`, then re-run
-  the setup check so `/ready` can be confirmed with the real project.
-- Choose `GEMINI_MODEL` (from the models the key can access).
+The user added keys to both `.env` files. All checks below were run locally
+by scripts that never print key values. Details are in
+[TESTING_REPORT.md](TESTING_REPORT.md#phase-1-verification-with-real-credentials--2026-12-14).
+
+- **Env files:** backend has a Supabase *publishable* key as
+  `SUPABASE_ANON_KEY` and a *secret* key as `SUPABASE_SERVICE_ROLE_KEY`;
+  frontend has the same publishable key and nothing else secret.
+- **Supabase:** Auth health OK with both the backend and frontend key; the
+  Python SDK accepts the new key formats; the secret key can use the Auth admin
+  API; the publishable key is refused admin access, so the keys are not swapped.
+  The project currently has 0 users.
+- **Gemini:** the key is accepted and can see 29 models. **`GEMINI_MODEL` set
+  to `gemini-3.5-flash`** after real structured-JSON test calls (see the
+  Gemini section of the testing report). `gemini-2.5-flash` is listed but
+  refused for new users.
+- **Servers:** `/health` 200; **`/ready` 200 `ready`** (configuration complete,
+  Supabase connected); the setup page in a real browser shows
+  **"Everything is connected."** (7 of 7 checks).
+- **Tests:** 24/24 pytest, lint clean, build OK, npm audit 0, manifest valid.
+- **Secrets:** `.env` files ignored by Git; the Phase 1 commit contains none of
+  the real key values; the production frontend bundle contains the publishable
+  key (expected) but not the secret key or the Gemini key.
+
+### Fixed during verification
+
+- A Vite dev server started earlier kept running after its task was stopped
+  (Windows left the child `node` process alive), and Vite 8 refuses to start a
+  second server for the same project. The orphaned process was identified by its
+  command line and stopped; the restart then worked.
+
+### Open item (user action)
+
+- **GitHub push failed (403):** Git on this computer is signed in as GitHub user
+  `Janavit-24`, which has no write access to `janavi-cloud/Applymate`. Commits
+  are safe locally. Fix by either adding `Janavit-24` as a collaborator on the
+  repository, or signing Git in as `janavi-cloud`. Then push.
 
 ### Next phase
 

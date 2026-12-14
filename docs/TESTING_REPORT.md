@@ -36,6 +36,72 @@ Environment: Windows 11, Python 3.11.5 (venv), Node.js 22.19.0, npm 10.8.1.
   header, 401 rejected key, 500 unexpected response, network failure.
 - CORS: allowed origin gets the header, unknown origin does not.
 
-### Not yet verified
+## Phase 1 verification with real credentials — 2026-12-14
 
-- `/ready` returning 200 with the real Supabase key (waiting for keys in `.env`).
+Keys were read from `backend/.env` and `frontend/.env` by local scripts that
+redact every secret value before printing. No key was displayed or logged.
+
+### Environment files
+
+| Check | Result |
+| --- | --- |
+| `SUPABASE_URL` / `VITE_SUPABASE_URL` point at `bmaclttadutadjsmdcgd` and match | OK |
+| `SUPABASE_ANON_KEY` type | publishable (public) — OK |
+| `SUPABASE_SERVICE_ROLE_KEY` type | secret (server-only) — OK |
+| `VITE_SUPABASE_ANON_KEY` is public and equals the backend public key | OK |
+| `frontend/.env` holds only `VITE_` variables and no server secret | OK |
+| `GEMINI_API_KEY` set without quotes or spaces | OK |
+
+### Supabase
+
+| Check | Result |
+| --- | --- |
+| Backend public key -> `/auth/v1/health` | 200, connected |
+| Frontend public key -> `/auth/v1/health` | 200, connected |
+| Python SDK (`supabase` 2.34.1) creates clients with publishable and secret keys | OK |
+| Secret key -> Auth admin API (list users, read-only) | Allowed (0 users) |
+| Publishable key -> Auth admin API | Refused (`AuthApiError`), as expected |
+
+### Gemini
+
+The key is accepted; 29 models are visible. Candidate text models were tested
+with one structured-JSON call each (fake test profile, three tasks: normalise
+"four point five lakhs per annum" to `4.5 LPA`; refuse to invent a missing
+certification; classify "Why are you looking for a job change?" as HR).
+
+| Model | Thinking | Checks passed | Time |
+| --- | --- | --- | --- |
+| gemini-3.8-flash | default | 3/3 | 52.0 s |
+| gemini-3.7-flash | default | 3/3 | 63.1 s |
+| gemini-3.5-flash | default | 3/3 | 27.5 s |
+| gemini-3.5-flash-lite | default (none used) | 2/3 (HR misclassified) | 1.4 s |
+| gemini-2.5-flash | — | 404: no longer available to new users | — |
+| gemini-3.8-flash | LOW (3 runs) | 3/3, 3/3, 3/3 | 2.4 s, 27.7 s, 43.4 s |
+| gemini-3.5-flash | LOW (3 runs) | 3/3, 3/3, 2/3 | 4.7 s, 10.5 s, 1.6 s |
+| gemini-3.7-flash | LOW | 3/3 | 35.8 s |
+| gemini-3.8-flash | MINIMAL | 400: level not supported | — |
+
+No model invented a certification in any run. **Chosen: `gemini-3.5-flash`**
+— same accuracy class as 3.8 Flash with far more consistent latency (1.6–10.5 s
+vs 2.4–43.4 s at `LOW`). The slow 3.8 Flash runs used zero thinking tokens, so
+the delay was server-side queueing, which may change; switching is a one-line
+`GEMINI_MODEL` change. Default thinking made every Flash model 27–63 s, so
+interactive calls must set a low thinking level (Phase 7).
+
+### Servers, tests and secrets after configuration
+
+| Check | Result |
+| --- | --- |
+| `GET /health` | 200 `ok` |
+| `GET /ready` | **200 `ready`** — configuration complete, Supabase connected |
+| `GET /docs` | 200 |
+| Browser (headless Edge) setup page | **"Everything is connected."** 7/7 checks |
+| `pytest` | 24 passed |
+| `npm run lint` | 0 problems |
+| `npm run build` | Built; JS 589.7 kB (warning: chunk > 500 kB, see KNOWN_ISSUES) |
+| `npm audit` | 0 vulnerabilities |
+| Manifest validation | Valid |
+| `git check-ignore backend/.env frontend/.env` | Both ignored; no `.env` tracked |
+| Commit `5f0fb40` scanned for the 4 real key values and key patterns | None found |
+| `frontend/dist` contains Supabase secret key / Gemini key | Absent / absent |
+| `frontend/dist` contains publishable key | Present (public by design) |
