@@ -1,0 +1,7 @@
+{
+  "manifest_version": 3,
+  "name": "ApplyMate AI",
+  "version": "0.1.0",
+  "description": "Fill supported job application forms from your ApplyMate AI profile, with your review and approval.",
+  "minimum_chrome_version": "116"
+}

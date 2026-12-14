@@ -1,0 +1,6 @@
+# Store text files with LF line endings in the repository so Railway and
+# Vercel (Linux) see the same files as Windows checkouts.
+* text=auto
+*.png binary
+*.jpg binary
+*.pdf binary
