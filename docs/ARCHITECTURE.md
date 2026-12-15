@@ -25,7 +25,7 @@
 
 | Component | Responsibility | Status |
 | --- | --- | --- |
-| React web app (`frontend/`) | Sign-in, profile, resume review, AI answers, voice, tracker | Setup check page only |
+| React web app (`frontend/`) | Sign-in, profile, resume review, AI answers, voice, tracker | Sign-in pages and a first dashboard (Phase 4); setup check page in development |
 | FastAPI (`backend/`) | Verifies Supabase tokens, owns all private data access, calls Gemini | 32 endpoints (Phase 3), see [API_DOCUMENTATION.md](API_DOCUMENTATION.md) |
 | Supabase | Postgres with RLS, Auth, resume Storage | Schema migrations in `supabase/migrations/` (Phase 2) |
 | Gemini | Question analysis and answer drafting from verified profile data | First version behind `/api/ai/*` (Phase 3, tested offline with a mocked Gemini; real-call verification open, Known Issue #18); refined in Phase 7 |
@@ -33,8 +33,11 @@
 
 ## Request flow
 
-1. The web app signs the user in with Supabase Auth and receives an access token.
+1. The web app signs the user in with Supabase Auth and receives an access token
+   (see "Sign-in in the web app" below).
 2. `frontend/src/services/api.js` sends it as `Authorization: Bearer <token>`.
+   On a 401 it refreshes the session once and retries once; if that fails too,
+   it signs out of this browser and shows the sign-in page.
 3. FastAPI verifies the token **locally** with the project's public ES256 key
    (JWKS, cached 10 minutes): signature, algorithm, key id, expiry, issuer,
    audience and role. The user id comes only from the token; an `id` or
@@ -46,6 +49,53 @@
    service-role key is never used to serve a request.
 5. The extension never receives Supabase or Gemini keys. It gets a short-lived
    extension session from the backend after the user approves it (Phase 10).
+
+## Sign-in in the web app (Phase 4)
+
+- **Supabase Auth does the accounts.** The browser talks to Supabase through
+  `supabase-js` (publishable key only). Passwords go straight to Supabase,
+  which stores only hashes; the app never stores or logs them.
+- **Email links** (registration and password reset) point to
+  `/auth/confirm?token_hash=…&type=email|recovery`. That page first removes the
+  token from the address bar and history, then asks Supabase to check it. A
+  link works once, on any device. No access token is ever put in a URL;
+  the client uses `flowType: 'pkce'`, which refuses tokens in URL fragments.
+  Details: [PHASE_4_PLAN.md §19](PHASE_4_PLAN.md#19-email-links-in-detail-decision-1a).
+- **Session:** saved by `supabase-js` in `localStorage` and refreshed
+  automatically, so it survives reloads and is shared by the browser's tabs.
+  Signing out (this browser only) deletes it, revokes its refresh token, and
+  signs out the other tabs too.
+- **State:** `AuthProvider` follows Supabase's auth events and exposes
+  `useAuth()`: `loading`, `signedIn`, `signedOut` or `unconfigured`.
+- **Routes:** `ProtectedRoute` sends signed-out visitors to
+  `/login?next=<page>`; `PublicOnlyRoute` keeps signed-in users off the
+  sign-in pages; `next` can only point inside the app.
+
+| Route | Page | Who |
+| --- | --- | --- |
+| `/` | Redirect to `/dashboard` or `/login` | Everyone |
+| `/login`, `/register`, `/forgot-password` | Sign in, register, ask for a reset link | Signed out |
+| `/check-email` | "Check your email", resend | Everyone |
+| `/auth/confirm` | Checks an email link | Everyone |
+| `/reset-password` | Choose a new password (only right after a reset link) | Signed in by a reset link |
+| `/dashboard` | Welcome, profile, profile completion | Signed in |
+| `/setup` | Setup check | Development builds only |
+
+## Frontend layout (`frontend/src/`)
+
+```text
+main.jsx, router.jsx, routes.jsx   app start; route table (shared with tests)
+context/        AuthProvider and its context
+hooks/          useAuth, useForm, useApiResource
+services/       supabaseClient, authService (all Supabase Auth calls), authErrors
+                (safe messages), passwordRecovery (reset flag), api (Axios),
+                systemStatus (setup page)
+utils/          validation (form rules), redirect (safe ?next=)
+components/     route guards, form fields, alerts, buttons, loaders
+layouts/        AuthLayout (auth pages), AppLayout (signed-in shell, replaced in Phase 9)
+pages/          one file per route
+test/           test setup (network blocked), fake Supabase, fake API, render helper
+```
 
 ## Backend layout (`backend/app/`)
 

@@ -4,8 +4,8 @@
 | --- | --- | --- |
 | 1 | Project initialization | **Complete and verified** (pushed to GitHub) |
 | 2 | Supabase database design | **Complete and verified** (applied via Supabase CLI; 106/106 offline, 57/57 live; pushed to GitHub) |
-| 3 | FastAPI backend | **Implemented and verified** (406/406 offline, 75/75 live API security test); committed locally, push awaiting approval. **Open:** real Gemini answer generation not verified (first real call timed out, HTTP 504) ([PHASE_3_PLAN.md](PHASE_3_PLAN.md)) |
-| 4 | Authentication | Not started |
+| 3 | FastAPI backend | **Implemented and verified** (406/406 offline, 75/75 live API security test); pushed to GitHub (`6f8f737`). **Open:** real Gemini answer generation not verified (first real call timed out, HTTP 504) ([PHASE_3_PLAN.md](PHASE_3_PLAN.md)) |
+| 4 | Authentication | **Implemented and verified** (235/235 frontend tests offline; live: `verify_auth.py` 30/30 on its second run, browser check 45/45). Inbox walkthrough pending; not committed ([PHASE_4_PLAN.md](PHASE_4_PLAN.md)) |
 | 5 | Profile dashboard | Not started |
 | 6 | Resume parser | Not started |
 | 7 | Gemini integration | Not started |
@@ -291,4 +291,124 @@ the backend starts with the real `.env` and `/ready` is 200.
 
 ### Phase 3 result
 
-Committed locally (not pushed). Push to GitHub only after the user's approval.
+Committed as `6f8f737` and pushed to `main` on GitHub with the user's approval
+(2026-12-15), after the pre-commit checks and a secret scan of the commit
+([TESTING_REPORT.md](TESTING_REPORT.md#phase-3--pre-commit-checks--2026-12-15)).
+The real Gemini test stays open (Known Issue #18).
+
+---
+
+## Phase 4 — Authentication (2026-12-15)
+
+### Planning
+
+- Plan: [PHASE_4_PLAN.md](PHASE_4_PLAN.md). Approved by the user with six
+  decisions: token-hash email links that work on any device (no access token
+  in any URL); the user applies the Supabase dashboard settings by hand; test
+  packages after a compatibility check; separate approval for each live
+  check; `/` redirects and `/setup` only in development; sign out of this
+  browser only.
+- Conditions: no schema changes or migrations, no backend code changes, no
+  `.env` changes, no Gemini calls, no Docker, no live checks, commits or
+  pushes without separate approval.
+
+### Built (frontend only)
+
+- **Pages:** register, check your email, sign in, forgot password, email-link
+  confirmation (`/auth/confirm`), choose a new password, and a first dashboard
+  (welcome with the user's name, profile card, profile completion from the
+  API). `/` sends the user to the dashboard or the sign-in page; `/setup` is
+  in development builds only.
+- **Auth state:** `AuthProvider` + `useAuth` (loading, signed in, signed out,
+  not configured), following Supabase's auth events, including sign-out in
+  another tab. Protected routes send signed-out users to
+  `/login?next=…`; `next` is checked so it can only point inside the app.
+- **Email links (decision 1A):** the emails link to
+  `/auth/confirm?token_hash=…&type=email|recovery`. The page removes the token
+  from the address bar and history first, then asks Supabase to check it
+  (`verifyOtp`). Supabase client set to `flowType: 'pkce'`, which refuses
+  tokens in URL fragments.
+- **Password reset:** the reset form is shown only right after a reset link
+  was opened in that tab (flag in `sessionStorage`, 15 minutes).
+- **API client:** on a 401 it refreshes the session once and retries once;
+  if that fails it signs out locally and shows "Your session has ended".
+  Error messages include the API's reference id.
+- **Privacy and safety:** forms never reveal whether an address is
+  registered; passwords are never stored, logged or trimmed; the browser never
+  sends a `user_id` (the backend takes it from the token, as in Phase 3).
+- **Tests:** Vitest 5.1.2, jsdom 29.1.1, Testing Library (dev-only). 19 test
+  files, 235 tests, all offline (network blocked in the test setup).
+- **Live check scripts (not run):** `backend/scripts/verify_auth.py` (live
+  check 1, committed with the phase) and a headless-Edge driver for live
+  check 2 (scratchpad, not committed). Neither sends email: links come from
+  Supabase's admin `generate_link`.
+- Not changed: `backend/app/`, `supabase/`, `chrome-extension/`, `.env` files.
+
+### Tests executed (offline)
+
+See [TESTING_REPORT.md](TESTING_REPORT.md#phase-4--offline-tests--2026-12-15).
+Frontend 235/235 (four full runs), lint clean, build OK (631.89 kB, Known
+Issue #4), backend 406/406, Supabase migrations 106/106, bundle and working
+tree secret scans clean, offline browser check of 13 pages clean. Both live
+check scripts were rehearsed against fakes: 30/30 and 45/45, with nothing
+sent to Supabase, Gemini or any email address.
+
+### Fixed during the phase
+
+- A test setup mock applied to every test file and could not be undone with
+  `vi.unmock`; the client test now loads the real module with
+  `vi.importActual`.
+- Tests for pages that call Supabase during their first render set the mock
+  before rendering.
+- One full run under parallel load timed out once at Testing Library's 1 s
+  default; the wait is now 5 s.
+- `verify_auth.py`: failures caused by missing dashboard settings now say
+  which setting to change.
+
+### Live verification (2026-12-15, user-approved)
+
+The user applied the Supabase dashboard settings (PHASE_4_PLAN §8) by hand.
+Each run below was approved separately and run once; details in
+[TESTING_REPORT.md](TESTING_REPORT.md#phase-4--live-checks--2026-12-15).
+
+- **Live check 1, first run (`verify_auth.py`): 28 passed, 2 failed.** Supabase
+  accepted a 7-character password and one without a digit, so the password
+  settings were not in effect yet. Not retried; the user re-checked and saved
+  the settings.
+- **Live check 1, second run: 30 passed, 0 failed.** Sign-up link, email
+  confirmation, the backend with the user's token, sign-out (refresh token
+  revoked), sign-in again with the same profile, password reset, one-time
+  links and the password rules all work on the live project.
+- **Live check 2 (headless Edge, the real web app): 45 passed, 0 failed.**
+  Confirmation link to the dashboard, reload, second tab, sign-out in both
+  tabs, Back button, sign-in form, reset link and new password, used links.
+  No email-sending form was submitted.
+- **Clean-up:** each run used one temporary `@example.com` user and deleted
+  it. All six read-only snapshots (before and after each run) show 0 auth
+  users, 0 rows in all 8 tables and 0 Storage files.
+- No email was sent, no Gemini call was made, and the schema was not changed.
+  The API log shows only HTTP 200 responses and no tokens, passwords or keys.
+- **Acceptance criterion met:** a newly registered user can sign in, open
+  their own dashboard, sign out and sign in again without losing their profile
+  (live check 1 against the API, live check 2 in the browser).
+
+### Corrected afterwards (offline only)
+
+- `verify_auth.py`'s redirect check said the redirect URL "is allowed". It
+  only shows that Supabase **accepted** it: Supabase also accepts URLs on the
+  Site URL's host and loopback addresses without looking at the Redirect URLs
+  list. Reworded, with an INFO line; PHASE_4_PLAN §8 and §20 corrected.
+  Offline rehearsals after the change: 30/30, and 27/3 with the settings
+  missing (the 3 intended failures). Not run live again.
+
+### Observation
+
+- In live check 2 the browser recorded 12 `GET /api/dashboard/stats` requests;
+  the API log has 11. No request failed and no check failed. The cause has not
+  been determined.
+
+### Waiting for the user
+
+1. Review of the live results and the corrections above.
+2. Later, when asked: the walkthrough with a real inbox.
+3. Approve the commit and push.

@@ -8,9 +8,22 @@ const SUPABASE_ANON_KEY = (import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim()
 export const hasSupabaseKey = Boolean(SUPABASE_ANON_KEY)
 export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY)
 
+// Session handling (Phase 4). The session is kept in this browser's
+// localStorage and refreshed automatically. PKCE means supabase-js never reads
+// access tokens from a URL; email links carry one-time token hashes instead
+// (docs/PHASE_4_PLAN.md §19).
+export const AUTH_OPTIONS = Object.freeze({
+  flowType: 'pkce',
+  persistSession: true,
+  autoRefreshToken: true,
+  detectSessionInUrl: true,
+})
+
 // null until frontend/.env is filled in, so pages can show a setup message
 // instead of crashing.
-export const supabase = isSupabaseConfigured ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY) : null
+export const supabase = isSupabaseConfigured
+  ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { ...AUTH_OPTIONS } })
+  : null
 
 /** Calls the Supabase Auth health endpoint with the browser's key. */
 export async function checkSupabaseConnection() {

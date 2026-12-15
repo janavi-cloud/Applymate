@@ -31,6 +31,15 @@ user id is a UUID.
 401 responses carry `WWW-Authenticate: Bearer`. The user id always comes from
 the token: any `id` or `user_id` in a request body is rejected (422).
 
+**How the web app uses this (Phase 4).** The React app signs in with
+`supabase-js`, which keeps the session and refreshes the access token before
+it expires. `frontend/src/services/api.js` reads the current token for every
+request. If the API still answers 401, the app refreshes the session once and
+retries the request once; if that fails, it signs out of this browser and
+shows the sign-in page with "Your session has ended". Error messages shown to
+the user end with the response's `request_id` as "(Reference: …)", which
+matches the API log line. The app never sends a `user_id`.
+
 ### Your data only
 
 Every query runs **as the signed-in user** (their token is passed to Supabase,

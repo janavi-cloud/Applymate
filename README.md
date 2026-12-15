@@ -8,10 +8,14 @@ them to your saved profile, and fills only the values you approve. Gemini
 drafts answers to custom questions from your verified information, and you can
 dictate answers by voice. You always review the form and submit it yourself.
 
-> **Status:** Phases 1–2 of 15 (project setup, database) are complete. Phase 3
-> (FastAPI backend, 32 endpoints) is built and verified offline and against the
-> live project; real Gemini answer generation is not yet verified (the first
-> real call timed out). See [docs/PROGRESS.md](docs/PROGRESS.md).
+> **Status:** Phases 1–3 of 15 (project setup, database, FastAPI backend) are
+> done; real Gemini answer generation is not yet verified (the first real call
+> timed out). Phase 4 (authentication: register, email confirmation, sign in
+> and out, password reset, protected pages and a first dashboard) is
+> implemented and verified against the live Supabase project: the sign-in
+> check script (`verify_auth`) passed 30/30 and the browser check of the web
+> app passed 45/45. A walkthrough with a real inbox is still pending
+> (optional). See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Repository layout
 
@@ -76,8 +80,17 @@ copy .env.example .env                # then fill in frontend\.env
 npm run dev
 ```
 
-Open http://localhost:5173. Until the dashboard is built, the home page is a
-setup check that shows whether the web app, backend and Supabase are connected.
+Open http://localhost:5173. You are sent to the sign-in page, or to your
+dashboard if you are already signed in. In development,
+http://localhost:5173/setup shows whether the web app, backend and Supabase
+are connected (this page is not included in production builds).
+
+**Supabase Auth settings (once per project, in the Supabase dashboard):**
+registration emails and password resets need the Site URL, the Redirect URLs,
+the password rules and the two email templates listed in
+[docs/PHASE_4_PLAN.md §8](docs/PHASE_4_PLAN.md#8-supabase-project-configuration-external-dashboard-only).
+Set them in the dashboard; do not use `supabase config push` (the local
+`supabase/config.jsonc` has different values).
 
 ### 3. Chrome extension
 
@@ -103,15 +116,18 @@ key in the frontend or the extension.
 
 ```powershell
 cd backend;  .venv\Scripts\python -m pytest
-cd frontend; npm run lint; npm run build
+cd frontend; npm test; npm run lint; npm run build
 cd supabase\tests; npm install; npm test                  # migrations, offline
 cd backend;  .venv\Scripts\python -m scripts.verify_database  # live RLS check
 cd backend;  .venv\Scripts\python -m scripts.verify_api       # live API check (API must be running)
+cd backend;  .venv\Scripts\python -m scripts.verify_auth      # live sign-in check (API must be running)
 ```
 
-The backend tests run fully offline (network blocked, Gemini mocked). The two
-`verify_*` scripts create temporary test users on the live Supabase project and
-delete them afterwards; run them only when you mean to.
+The backend and frontend tests run fully offline (network blocked, Supabase
+and Gemini replaced by fakes). The three `verify_*` scripts create temporary
+test users on the live Supabase project and delete them afterwards; run them
+only when you mean to. `verify_auth` sends no email: it gets its confirmation
+and reset links from Supabase's admin API.
 
 ## Using the API
 

@@ -304,3 +304,200 @@ No incident explains the 504.
 | Frontend `npm run lint` / `npm run build` | 0 problems / built (chunk > 500 kB notice, KNOWN_ISSUES #4) |
 | `supabase/tests` `npm test` | 106 passed, 0 failed |
 | Secret scan of every file in the commit | No real key values, no key patterns, no `.env` or key files |
+
+## Phase 4 — offline tests — 2026-12-15
+
+Nothing in this section touched the live Supabase project, Gemini or any
+email address.
+
+### Test packages (compatibility checked before installing)
+
+| Package | Version | Check |
+| --- | --- | --- |
+| `vitest` | 5.1.2 | Peer `vite` ^6 \|\| ^7 \|\| ^8; Node ^22.12. Uses the project's `vite` 8.4.2 (no second copy installed) |
+| `jsdom` | 29.1.1 | Newest that supports this machine's Node 22.19.0 (31.3.0 needs ≥ 22.22.2; Known Issue #22) |
+| `@testing-library/react` | 16.3.3 | Supports React 19 |
+| `@testing-library/dom` | 10.4.2 | Required peer of the above |
+
+All four are dev dependencies with exact versions. `npm audit`: 0
+vulnerabilities.
+
+### Frontend tests
+
+Command: `cd frontend; npm test` (`vitest run`). The test setup blocks
+`fetch`, `XMLHttpRequest`, `WebSocket` and `EventSource`, replaces
+`supabase.auth` with a scriptable fake, and answers API calls through an
+in-memory Axios adapter. Pages render in React StrictMode with the real routes.
+
+**Result: 235 passed, 0 failed** in 19 files, on four separate full runs, with
+no warnings.
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `utils/validation.test.js` | 33 | Name, email and password limits (8 characters, 72 bytes, letters and digits), confirmation, passwords never trimmed |
+| `utils/redirect.test.js` | 30 | `next` only inside the app: refuses `//host`, `/\host`, other origins, `javascript:`, control characters, over-long values, auth pages |
+| `services/authErrors.test.js` | 22 | Supabase codes to safe messages; network and rate-limit detection; raw Supabase text never shown |
+| `services/authService.test.js` | 31 | Exact supabase-js calls (metadata, redirect URL, `scope: 'local'`); link checks before any call; neutral results; passwords never in storage or logs |
+| `services/api.test.js` | 19 | Token attached; one refresh and one retry on 401, then sign-out; reference id in messages; no `user_id` anywhere in the source |
+| `services/passwordRecovery.test.js` | 6 | Flag set, read, expires after 15 min, fails closed when storage breaks |
+| `services/supabaseClient.test.js` | 1 | Client created with `flowType: 'pkce'`, session kept and refreshed |
+| `context/AuthProvider.test.jsx` | 9 | Loading until the first event; sign-in, sign-out, refresh and other-tab events; recovery flag; sign-out reasons |
+| `components/routeGuards.test.jsx` | 15 | Loader while checking; signed-out to `/login?next=…`; signed-in users kept off auth pages; unsafe `next` ignored; leaving protected pages when another tab signs out; `/` redirect and email-link forwarding; 404 page. (`/setup` being development-only is checked on the production bundle, below) |
+| `pages/RegisterPage.test.jsx` | 10 | Field errors and focus; same screen for new and already-registered addresses; errors |
+| `pages/LoginPage.test.jsx` | 8 | Success to `next`; wrong password; unconfirmed email with resend; session-ended and signed-out notices; password cleared |
+| `pages/CheckEmailPage.test.jsx` | 6 | Neutral message; resend with 60 s cooldown |
+| `pages/ForgotPasswordPage.test.jsx` | 8 | Neutral message for every outcome except network, not configured and Supabase's own rate limit |
+| `pages/AuthConfirmPage.test.jsx` | 13 | Confirmation and reset links; token removed from the address before the check; used or expired links; bad links refused without a network call; StrictMode sends one check |
+| `pages/ResetPasswordPage.test.jsx` | 7 | Form only after a reset link; validation; `same_password` and weak-password messages; success |
+| `pages/DashboardPage.test.jsx` | 8 | Name, profile and completion from the API; loading, error and Try again per card; sign-out |
+| `test/authJourney.test.jsx` | 2 | Register, confirm, dashboard, sign out, sign in again: same profile |
+| `test/guards.test.js` | 4 | The test setup really blocks the network and uses the fake client |
+| `test/unconfigured.test.jsx` | 3 | Without Supabase settings the pages explain what is missing |
+
+### Regression gates
+
+| Check | Result |
+| --- | --- |
+| `frontend` `npm run lint` | 0 problems |
+| `frontend` `npm run build` | Built: 631.89 kB JS (188.01 kB gzip), 16.90 kB CSS; chunk > 500 kB notice (Known Issue #4; was 603.8 kB) |
+| `/setup` page in the production bundle | Absent (0 matches for its heading) |
+| Backend `pytest` (backend unchanged) | 406 passed, 0 failed |
+| `supabase/tests` `npm test` (migrations unchanged) | 106 passed, 0 failed |
+| Secret scan of `frontend/dist` | Publishable key and Supabase URL present (expected); secret key, Gemini key and key-shaped strings absent |
+| Secret scan of every changed or untracked file | No real key values, no key patterns, no sensitive file names |
+
+### Offline browser check
+
+Headless Microsoft Edge on the local dev server, with every request to
+Supabase and to the API **blocked** by the browser. 13 signed-out pages
+opened (home, sign in, register with and without errors, register on a
+390 px screen, forgot password, check email, three bad confirmation links,
+reset password, dashboard while signed out, unknown page).
+
+Result: 0 requests outside the dev server, 0 console errors or warnings,
+nothing stored in the browser. `/` and `/dashboard` went to the sign-in page
+(`/login?next=%2Fdashboard`). Bad links showed "This link isn't valid", with
+the token removed from the address.
+
+### Rehearsals of the live checks (fakes only)
+
+| Script | Setup | Result |
+| --- | --- | --- |
+| `backend/scripts/verify_auth.py` (live check 1) | Real API in-process, fake Supabase Auth, fake database, network blocked | **30 passed, 0 failed**; 0 Gemini calls, 0 emails, 0 users and 0 rows left |
+| Same, with the dashboard settings missing | Redirect URL not allowed; weak passwords accepted | 27 passed, **3 failed as intended**, each naming the setting to change; clean-up still complete |
+| Live check 2 driver (headless Edge) | Second Vite server on port 5174 pointed at a local fake Supabase Auth and fake API; `*supabase.co*` blocked in the browser; the Python side limited to localhost | **45 passed, 0 failed** on two runs; 0 email-sending calls; 0 users left; browser profile deleted |
+
+## Phase 4 — live checks — 2026-12-15
+
+Each run was approved separately by the user and run once, against project
+`bmaclttadutadjsmdcgd`, after the user had applied the Supabase dashboard
+settings (PHASE_4_PLAN §8) by hand. Both local servers ran against the live
+project. No email was sent (confirmation and reset links came from Supabase's
+admin `generate_link`), no Gemini call was made, and the schema was not
+changed. Every run was bracketed by an independent read-only snapshot
+(counts only: auth users, rows in the 8 tables, Storage folders and files).
+
+### Live check 1, first run: `backend/scripts/verify_auth.py`
+
+**28 passed, 2 failed** (exit code 1). One temporary user,
+`applymate-auth-test-<8 hex>@example.com`.
+
+| Failed check | Output |
+| --- | --- |
+| 7-character password refused (minimum 8) | `accepted: set Minimum password length to 8 in the dashboard` |
+| Password without a digit refused (letters and digits) | `accepted: set Password requirements to letters and digits in the dashboard` |
+
+Supabase accepted `Abc1234` and `Abcdefghijk` as new passwords, so the
+password settings were not in effect when the run started. Every other check
+passed, and the clean-up checks passed. The temporary user had these weak
+passwords briefly before it was deleted. Not retried: the user re-checked
+the Email provider settings (minimum length 8, "Letters and digits"), saved
+them, and approved one more run.
+
+### Live check 1, second run
+
+**30 passed, 0 failed** (exit code 0). One temporary user.
+
+| Section | Checks | Result |
+| --- | --- | --- |
+| API is running (`/health`, `/ready`) | 2 | Pass |
+| Sign-up link: user and token hash created; not confirmed yet; redirect URL accepted; trigger made the profile; sign-in refused before confirming (`email_not_confirmed`); `type=email` link confirms and signs in; link refused the second time; asymmetric signing key; token for this user, role and audience `authenticated` | 9 | Pass |
+| Backend with the user's token: `/api/profile/me` is this user's own profile; `/api/dashboard/stats` has profile completion | 2 | Pass |
+| Sign out (this browser only): no session left; refresh token refused | 2 | Pass. INFO: the signed-out access token still got 200 from the API (Known Issue #12, expected until it expires) |
+| Sign in again: works; same profile (nothing lost); wrong password and unknown email both `invalid_credentials` | 3 | Pass |
+| Reset link: token hash created; `type=recovery` signs in; link refused the second time; current password refused (`same_password`); new password saved; old password refused; new password works, profile unchanged | 7 | Pass |
+| Password settings: 7-character and no-digit passwords refused (`weak_password`) | 2 | Pass |
+| Clean-up: user deleted; no rows; no files | 3 | Pass |
+
+**The redirect check, reworded afterwards.** In both runs this line read
+"Redirect URL http://localhost:5173/auth/confirm is allowed (Supabase kept
+it)". It shows that Supabase **accepted** the URL, not that the URL is
+**listed** under Redirect URLs: Supabase Auth's public source accepts a URL on
+the Site URL's scheme and host, or a loopback IP address, without consulting
+the list (PHASE_4_PLAN §8). The script now says "Supabase accepted the
+redirect URL …" and adds an INFO line saying the list itself is not checked.
+That change was tested offline only (not run live again): rehearsal 30/30;
+with the settings missing, 27 passed and the 3 intended checks failed.
+
+### Live check 2: the web app in headless Microsoft Edge
+
+**45 passed, 0 failed** (exit code 0). One temporary user,
+`applymate-browser-test-<8 hex>@example.com`. The driver lives in the session
+scratchpad and is not committed. The Register, Forgot password and Resend
+forms were not submitted.
+
+| Section | Checks | Result |
+| --- | --- | --- |
+| Before starting: frontend and backend on the same project; local API; dev server running; `/ready` 200 | 4 | Pass |
+| Signed out: `/dashboard` goes to `/login?next=%2Fdashboard`; no session or dashboard content | 2 | Pass |
+| Confirmation link: user created unconfirmed; redirect URL kept by Supabase (accepted, see above); lands on the dashboard; greets the registered name; "Your email is confirmed" notice; token hash gone from the address and history; profile card and completion card loaded from the API; session saved; Supabase shows the email confirmed | 10 | Pass |
+| Reload: still signed in, same name; one-time notice not repeated | 2 | Pass |
+| Second tab opens the dashboard with the same session | 1 | Pass |
+| Sign out: "You've signed out."; saved session removed; second tab leaves the dashboard without a reload; Back does not show the dashboard; no API request after sign-out | 5 | Pass |
+| Sign in with the form: wrong password gives "Email or password is incorrect." and clears the field; correct password gives the same name and email | 4 | Pass |
+| Reset link: "Choose a new password" form; token hash gone; recovery flag set; new password saved with "Your password has been updated."; flag cleared; old password refused; new password works | 7 | Pass |
+| Used links (signed out): "Reset link expired" and still signed out; token gone; "Confirmation link expired" | 3 | Pass |
+| Traffic: only the app, Supabase and the API contacted; refusals only for the 2 wrong passwords and 2 used links; no exceptions, console errors or blocked requests | 3 | Pass |
+| Clean-up: browser profile deleted; user deleted; no rows; no files | 4 | Pass |
+
+Browser requests recorded by Edge's DevTools protocol (preflight requests not
+counted): Supabase Auth `POST /verify` 4, `POST /token` 4, `POST /logout` 4,
+`PUT /user` 1; API `GET /api/profile/me` 12, `GET /api/dashboard/stats` 12.
+The 4 refusals were the expected ones: 400 on `/token` twice (wrong
+password, old password) and 403 on `/verify` twice (the two used links). In
+the development build each dashboard visit requests each resource twice
+(React StrictMode runs effects twice in development).
+
+Screenshots (kept in the session scratchpad, not committed): the dashboard
+after confirming, the sign-in page after signing out, the new-password form,
+and the two "link expired" pages.
+
+### Snapshots
+
+All six snapshots read: 0 auth users (0 matching the test address
+patterns), 0 rows in each of the 8 tables, 0 Storage folders, 0 files. Each
+run's before and after snapshots are identical.
+
+| Run | Before | After |
+| --- | --- | --- |
+| Live check 1, first run | all 0 | all 0 |
+| Live check 1, second run | all 0 | all 0 |
+| Live check 2 | all 0 | all 0 |
+
+### API server log
+
+| Run | Requests | Statuses |
+| --- | --- | --- |
+| Live check 1, first run | 7: `/health`, `/ready`, `/api/dashboard/stats`, `/api/profile/me` ×4 | All 200 |
+| Live check 1, second run | 7, same as above | All 200 |
+| Live check 2 | 24: `/ready` 1, `/api/profile/me` 12, `/api/dashboard/stats` 11 | All 200 |
+
+No 4xx or 5xx, no tokens, passwords or keys, and no Gemini requests in any of
+the three runs' log lines.
+
+### Observation: stats requests, browser 12 versus API log 11
+
+In live check 2 the browser recorded 12 `GET /api/dashboard/stats` requests,
+but the API log has 11 lines for that path (`/api/profile/me`: 12 and 12). No
+request had an error status and no check failed. **The cause has not been
+determined.** It was not investigated with further live runs.
