@@ -37,3 +37,22 @@ async def check_supabase_connection(
             False, f"Supabase rejected SUPABASE_ANON_KEY (HTTP {response.status_code})"
         )
     return ConnectionResult(False, f"Unexpected response from Supabase (HTTP {response.status_code})")
+
+
+async def check_signing_keys(
+    jwks_url: str,
+    transport: httpx.AsyncBaseTransport | None = None,
+) -> ConnectionResult:
+    """Confirms the public keys used to verify access tokens can be fetched."""
+    try:
+        async with httpx.AsyncClient(timeout=TIMEOUT_SECONDS, transport=transport) as client:
+            response = await client.get(jwks_url)
+        keys = response.json().get("keys", []) if response.status_code == 200 else []
+    except (httpx.HTTPError, ValueError, AttributeError) as exc:
+        return ConnectionResult(False, f"Could not fetch token signing keys ({type(exc).__name__})")
+
+    if response.status_code != 200:
+        return ConnectionResult(False, f"Could not fetch token signing keys (HTTP {response.status_code})")
+    if not keys:
+        return ConnectionResult(False, "No token signing keys are published")
+    return ConnectionResult(True, f"{len(keys)} token signing key(s) available")

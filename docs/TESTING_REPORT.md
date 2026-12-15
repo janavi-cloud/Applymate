@@ -166,3 +166,141 @@ every request went through the real Data API and Storage API.
 
 Independent check after the run: 0 auth users, 0 rows in all 8 tables,
 `resumes` bucket empty.
+
+## Phase 3 — offline API tests — 2026-12-14
+
+Command: `cd backend; .venv\Scripts\python -m pytest`.
+Every test runs offline: real HTTP from `httpx` and `httpx2` (the library
+`google-genai` uses) is blocked by an autouse fixture, tokens are signed with a
+locally generated ES256 key, Supabase is replaced by an in-memory store that
+applies the same ownership and data rules, and Gemini by a fake that records
+exactly what would be sent. No real profile or resume data is used.
+
+**Result: 406 passed, 0 failed, no warnings** (64 s).
+
+| File | Tests | Covers |
+| --- | --- | --- |
+| `test_auth.py` | 43 | Token verification: algorithm (HS256/none refused), key id, signature, expiry, issuer, audience, role, `sub`, anonymous users; JWKS cache, key rotation, outages; every `/api` route refuses missing and invalid tokens |
+| `test_supabase_client.py` | 24 | Per-user client sends the user's token; shared pool never mixes tokens; repository scopes every query; storage paths limited to the user's folder; error translation |
+| `test_errors.py` | 11 | Error body and `X-Request-ID`; validation errors never echo input; unexpected errors become a generic 500; body size limits (411/413) |
+| `test_profile.py` | 30 | Profile and preferences: partial updates, validation, defaults, isolation |
+| `test_records.py` | 15 | Education, experience, skills CRUD; date rules; duplicate skills; B cannot read, change or delete A's records by id |
+| `test_applications.py` | 17 | Filters, search, paging, submitted-status date rule, isolation |
+| `test_dashboard.py` | 5 | Counts, monthly figures, conversion, follow-ups, profile completion |
+| `test_resume.py`, `test_resume_parser.py` | 19 + 8 | PDF checks (type, size, encrypted, empty, pages, scanned), upload rollback, active resume, signed links, delete, parsing, isolation |
+| `test_autofill.py` | 84 | Field classification (29 labels), sensitive fields never mapped, value formatting, dropdown option matching, statuses, isolation |
+| `test_voice.py` | 29 | Number words, salaries (lakh/crore/monthly), notice period, experience, e-mail, phone, endpoint |
+| `test_ai.py` | 54 | Rules before Gemini; fallback sends only question and job title; prompts never contain name, date of birth, phone, e-mail or links; salary/location/grades only when the question needs them; empty profile makes no call; drafts never saved; another user's application → 404; Gemini error mapping (including `httpx2` errors); rate limit; the real SDK client is blocked from the network |
+| `test_openapi.py` | 12 | Exactly the 27 required + 5 approved endpoints; bearer security, 401/403/422/503 documented on every `/api` route; one error schema; unknown fields rejected; `/docs` and `/redoc` served |
+| `test_text_utils.py` | 25 | Number formatting, Indian digit grouping, text normalising, rate limiter window |
+| `test_health.py`, `test_config.py` | 18 + 12 | `/health`; `/ready` with the new signing-key check; CORS; settings |
+
+### Fixed during testing
+
+- `format_number(37500, 0)` returned `"375"`: trailing zeros were stripped
+  from whole numbers, so a monthly-salary field would have been filled with
+  375 instead of 37500. Now only zeros after a decimal point are removed.
+- `google-genai` 3.9 sends requests with `httpx2` (a separate fork of
+  `httpx`), so a real Gemini timeout would have become a generic 500 instead
+  of 504/503. `GeminiService` now handles both libraries' errors, the test
+  network block covers `httpx2` too, and its request logging is silenced like
+  `httpx`'s.
+- `/ready` tests reached the new signing-key check (blocked by the network
+  guard); they now replace it with a fake, and the check itself is tested
+  with mock HTTP responses.
+- Voice salary values were returned as `450000.0`; whole amounts are now
+  integers.
+- OpenAPI now documents 403 and 503 on every private route and 429 on resume
+  parsing.
+
+### Other checks
+
+| Check | Result |
+| --- | --- |
+| `supabase/tests` `npm test` (unchanged migrations) | 106 passed, 0 failed |
+| `frontend` `npm run lint` / `npm run build` (frontend unchanged) | 0 problems / built (same >500 kB chunk notice, KNOWN_ISSUES #4) |
+| `frontend/`, `chrome-extension/`, `supabase/` changed | No |
+| Installed packages satisfy `requirements*.txt`; `pip check` | All satisfied; no broken requirements |
+| Backend started with the real `backend/.env` | `/health` 200; `/ready` 200 (configuration, Supabase and signing keys OK); `/docs` 200; 32 operations; `/api/profile/me` without a token → 401 with `WWW-Authenticate: Bearer` and `X-Request-ID`; server log shows no keys, tokens or Supabase URLs |
+| Rehearsal of `scripts/verify_api.py` against the real app with fakes (no network) | 75 passed, 0 failed; 0 Gemini calls; nothing left behind |
+| Same rehearsal with a deliberately broken data layer that ignores ownership | 15 failures, all in the cross-user checks: the script detects the leak |
+
+## Phase 3 — live API verification — 2026-12-14
+
+Run once, with the user's approval, against project `bmaclttadutadjsmdcgd`
+through the local API (`uvicorn` on port 8000, final code, real `backend/.env`).
+Command: `cd backend; .venv\Scripts\python -m scripts.verify_api`.
+Two temporary, pre-confirmed users with `@example.com` addresses and
+fabricated data only. No Gemini calls.
+
+**Result: 75 passed, 0 failed (exit code 0).**
+
+| Group | Checks | Result |
+| --- | --- | --- |
+| API up: `/health`, `/ready` | 2 | Pass |
+| Test users created and signed in with the publishable key | 1 | Pass |
+| Real access token: ES256/RS256, `kid`, issuer, audience, role, subject, not anonymous | 7 | Pass |
+| Authentication: no token, malformed, tampered signature, anon key → 401 (with `WWW-Authenticate`); valid token → 200 | 6 | Pass |
+| User A through every endpoint (profile, preferences, education, experience, skills, applications, resume upload/list/parse, autofill, voice, rule-based AI analysis, dashboard) including 422/409/415 rule checks | 25 | Pass |
+| User B against A's data: own profile only; 7 lists/search/dashboard show nothing of A's; update and delete of A's 4 record types by id → 404 (8); A's resume delete/parse → 404; A's application in AI analysis → 404; autofill uses B's own profile; `user_id`/`id` in body → 422; same skill name allowed per user | 23 | Pass |
+| A's data unchanged after B's attempts | 5 | Pass |
+| A deletes own resume (row and file) and skill; second delete → 404 | 4 | Pass |
+| Clean-up: both users deleted, no rows, no files | 2 | Pass |
+
+The live token confirmed the assumptions made offline: ES256 with a `kid`,
+issuer `{SUPABASE_URL}/auth/v1`, audience and role `authenticated`.
+
+### Independent clean-up check (read-only, counts only)
+
+| | Before the run | After the run |
+| --- | --- | --- |
+| Auth users (total / matching the test-user patterns) | 0 / 0 | 0 / 0 |
+| Rows in each of the 8 tables | 0 | 0 |
+| `resumes` bucket folders / files | 0 / 0 | 0 / 0 |
+
+### API server log of the run
+
+66 requests: 35 × 200, 6 × 201, 2 × 204, 4 × 401, 12 × 404, 1 × 409,
+1 × 415, 5 × 422, exactly as the script sent them. No 5xx responses, no
+errors or tracebacks, no secret values or key patterns. `/api/ai/*` was called
+twice (`analyze-question`: one rule-based 200, one cross-user 404);
+`generate-answer` was never called and nothing was sent to Gemini.
+
+## Phase 3 — real Gemini test — 2026-12-14
+
+Approved: exactly 3 calls to `gemini-3.6-flash` (passed only to the test
+script; configuration unchanged) with the three reviewed fabricated payloads,
+run through the real API code with in-memory data (no Supabase). The script
+blocked every other host, refused any body that differed from the reviewed
+payload, allowed at most 3 requests, made one attempt per call and stopped at
+the first problem.
+
+| Call | Result |
+| --- | --- |
+| 1. `analyze-question` ("Which of our products have you used?" + job title) | Google returned **HTTP 504 `DEADLINE_EXCEEDED`** ("Deadline expired before operation could complete.") after **44.5 s**; no tokens reported. The API answered 504 `upstream_timeout` with a request id, as designed. |
+| 2. `generate-answer` (motivation) | Not sent: the run stopped after call 1 (approval condition). |
+| 3. `generate-answer` (missing facts) | Not sent. |
+
+Gemini requests sent: **1 of 3**. The 45 s deadline is passed to Google by
+the SDK (`x-server-timeout: 45`), so Google's server stopped the request at
+the limit. No key value appears in the output or saved results.
+
+**Status: unresolved.** Real Gemini answer generation has not passed; the
+answer-drafting path is verified only offline with a mocked Gemini.
+
+Follow-up (read-only, 2026-12-15): Google's official status page
+(`https://aistudio.google.com/status`, rendered in a headless browser) showed
+"All Systems Operational" in all tier views, and the API's Dec 14, 2026 bar
+in the free-tier view reads "No issues recorded on this day". The latest
+listed incident was on 2026-10-30. The page states that free-tier requests
+use "sheddable" capacity while billed-tier requests have "critical priority".
+No incident explains the 504.
+
+## Phase 3 — pre-commit checks — 2026-12-15
+
+| Check | Result |
+| --- | --- |
+| Backend `pytest` | 406 passed, 0 failed |
+| Frontend `npm run lint` / `npm run build` | 0 problems / built (chunk > 500 kB notice, KNOWN_ISSUES #4) |
+| `supabase/tests` `npm test` | 106 passed, 0 failed |
+| Secret scan of every file in the commit | No real key values, no key patterns, no `.env` or key files |

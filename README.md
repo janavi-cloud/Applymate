@@ -8,8 +8,10 @@ them to your saved profile, and fills only the values you approve. Gemini
 drafts answers to custom questions from your verified information, and you can
 dictate answers by voice. You always review the form and submit it yourself.
 
-> **Status:** Phases 1–2 of 15 (project setup, database) are complete. See
-> [docs/PROGRESS.md](docs/PROGRESS.md) for what works today.
+> **Status:** Phases 1–2 of 15 (project setup, database) are complete. Phase 3
+> (FastAPI backend, 32 endpoints) is built and verified offline and against the
+> live project; real Gemini answer generation is not yet verified (the first
+> real call timed out). See [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## Repository layout
 
@@ -31,7 +33,7 @@ Applymate/
 | Layer | Technology |
 | --- | --- |
 | Web app | React, Vite, JavaScript, Tailwind CSS, React Router, Axios, Lucide icons |
-| Backend | Python 3.11, FastAPI, Uvicorn, Pydantic, python-dotenv |
+| Backend | Python 3.11, FastAPI, Uvicorn, Pydantic, python-dotenv, PyJWT (token verification) |
 | Data and auth | Supabase PostgreSQL, Supabase Auth, Supabase Storage, Row Level Security |
 | AI | Google Gemini API (`google-genai` SDK), model set by `GEMINI_MODEL` |
 | Resume parsing | PyMuPDF |
@@ -104,7 +106,19 @@ cd backend;  .venv\Scripts\python -m pytest
 cd frontend; npm run lint; npm run build
 cd supabase\tests; npm install; npm test                  # migrations, offline
 cd backend;  .venv\Scripts\python -m scripts.verify_database  # live RLS check
+cd backend;  .venv\Scripts\python -m scripts.verify_api       # live API check (API must be running)
 ```
+
+The backend tests run fully offline (network blocked, Gemini mocked). The two
+`verify_*` scripts create temporary test users on the live Supabase project and
+delete them afterwards; run them only when you mean to.
+
+## Using the API
+
+Swagger at http://localhost:8000/docs lists every endpoint. Click
+**Authorize** and paste a Supabase access token (from the signed-in web app's
+`supabase.auth.getSession()`) to try the private `/api/...` endpoints. See
+[docs/API_DOCUMENTATION.md](docs/API_DOCUMENTATION.md).
 
 Results are recorded in [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md).
 

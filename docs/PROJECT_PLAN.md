@@ -8,7 +8,7 @@ committed before the next one starts. Progress is tracked in
 | --- | --- | --- |
 | 1 | Project initialization | Frontend, backend and extension folders; dependencies; env templates; both servers start |
 | 2 | Supabase database design | SQL migrations for 8 tables, RLS policies, storage bucket policies |
-| 3 | FastAPI backend | All CRUD and service endpoints with auth, validation and per-user isolation |
+| 3 | FastAPI backend | All CRUD and service endpoints with auth, validation and per-user isolation (detailed plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md)) |
 | 4 | Authentication | Register, login, logout, email verification, password reset, protected routes |
 | 5 | Profile dashboard | Personal, education, experience, skills, salary, preferences, links, completion % |
 | 6 | Resume parser | PDF upload to Storage, PyMuPDF extraction, review and approve before profile update |

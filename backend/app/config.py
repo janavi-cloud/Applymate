@@ -45,6 +45,20 @@ class Settings:
     def is_production(self) -> bool:
         return self.app_env == "production"
 
+    @property
+    def supabase_auth_url(self) -> str:
+        return f"{self.supabase_url}/auth/v1"
+
+    @property
+    def supabase_jwks_url(self) -> str:
+        """Public keys Supabase Auth uses to sign access tokens (no secret)."""
+        return f"{self.supabase_auth_url}/.well-known/jwks.json"
+
+    @property
+    def supabase_jwt_issuer(self) -> str:
+        """The `iss` claim Supabase puts in this project's access tokens."""
+        return self.supabase_auth_url
+
     def missing_required(self) -> list[str]:
         """Names (never values) of required variables that are not set."""
         required = {

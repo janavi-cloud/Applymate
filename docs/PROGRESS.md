@@ -2,9 +2,9 @@
 
 | # | Phase | Status |
 | --- | --- | --- |
-| 1 | Project initialization | **Complete and verified** (GitHub push blocked by account access, see below) |
-| 2 | Supabase database design | **Complete and verified** (applied via Supabase CLI; 106/106 offline, 57/57 live) |
-| 3 | FastAPI backend | Not started |
+| 1 | Project initialization | **Complete and verified** (pushed to GitHub) |
+| 2 | Supabase database design | **Complete and verified** (applied via Supabase CLI; 106/106 offline, 57/57 live; pushed to GitHub) |
+| 3 | FastAPI backend | **Implemented and verified** (406/406 offline, 75/75 live API security test); committed locally, push awaiting approval. **Open:** real Gemini answer generation not verified (first real call timed out, HTTP 504) ([PHASE_3_PLAN.md](PHASE_3_PLAN.md)) |
 | 4 | Authentication | Not started |
 | 5 | Profile dashboard | Not started |
 | 6 | Resume parser | Not started |
@@ -127,7 +127,8 @@ Live project: no tables in `public`, no Storage buckets, 0 auth users.
   indexes, owner-safe foreign key). Design in [DATABASE_SCHEMA.md](DATABASE_SCHEMA.md).
 - Offline test harness `supabase/tests/` (PGlite, no Docker): **106/106 pass**.
 - Live verification script `backend/scripts/verify_database.py` written and
-  checked against the installed SDK; not run yet (needs the migrations live).
+  checked against the installed SDK (run after the migrations were applied;
+  see "Live verification" below).
 
 ### Fixed during the phase
 
@@ -182,8 +183,112 @@ Live project: no tables in `public`, no Storage buckets, 0 auth users.
 
 ### Phase 2 result
 
-**Complete and verified.** Committed locally.
+**Complete and verified.** Committed as `7483f7e` and pushed to `main` on
+GitHub with the user's approval (2026-12-14): the commit was scanned for secrets
+first, the push was a fast-forward without force, and GitHub's API shows
+`main` at `7483f7e`.
 
-### Next phase
+---
 
-Phase 3 — FastAPI backend (waits for the user's go-ahead).
+## Phase 3 — FastAPI backend (2026-12-14)
+
+### Planning
+
+- Reviewed the Phase 1–2 code, schema, RLS, auth setup and installed SDKs
+  (read-only). The project signs tokens with an ES256 key, so the backend
+  can verify them locally with the public key.
+- Plan: [PHASE_3_PLAN.md](PHASE_3_PLAN.md). Approved by the user with all four
+  decisions and these conditions: offline implementation and tests first;
+  validate issuer, audience, expiry, algorithm and authenticated status; never
+  expose keys or credentials; no real resume or profile data to Gemini; mocked
+  Gemini offline; explain data, cost and privacy and get approval before any
+  real Gemini call; show the exact live Supabase test operations and get
+  approval before running them; no schema, frontend or extension changes.
+
+### Built
+
+- **32 endpoints**: the 27 required plus the 5 approved additions
+  (`GET/PUT /api/profile/preferences`, `PUT /api/skills/{id}`,
+  `DELETE /api/resume/{id}`, `POST /api/voice/normalize`). Reference:
+  [API_DOCUMENTATION.md](API_DOCUMENTATION.md); live Swagger at `/docs`.
+- **Authentication**: local verification of Supabase access tokens with PyJWT
+  and the project's published ES256 key (cached JWKS, rotation-aware). Checks
+  signature, algorithm (asymmetric only, must match the key), key id, expiry,
+  issuer, audience, role `authenticated`, UUID subject; anonymous sign-ins
+  refused (403). `/ready` now also checks the signing keys.
+- **Isolation (three layers)**: every request uses a Supabase client carrying
+  the caller's own token (RLS applies), every query also filters on the
+  caller's id, and Storage paths are confined to `{user_id}/`. Another user's
+  record gives 404. The secret key is never used on request paths.
+- **Modules**: profile and preferences; education, experience, skills;
+  applications with filters/search/paging; dashboard statistics and profile
+  completion; resume upload (PDF checks, 5 MB, 10 per user, signed links),
+  delete and PyMuPDF parsing (never changes the profile); autofill field
+  detection and value mapping (sensitive fields never mapped); voice value
+  normalisation (lakh/LPA, notice period, experience, e-mail, phone);
+  AI question analysis (rules first, Gemini fallback sees only the question
+  and job title) and grounded answer drafts (minimised facts, no
+  invention, never saved, approval required).
+- **Errors and limits**: one error format with `request_id`; validation never
+  echoes input; generic 500s; 1 MB body limit (5 MB uploads); per-user rate
+  limits for AI (15/min) and parsing (10/min); Gemini one attempt, 45 s.
+- `requirements.txt`: added the pin `PyJWT[crypto]==2.15.1` (already installed).
+- Not changed: `frontend/`, `chrome-extension/`, `supabase/` (no migrations),
+  `.env` files.
+
+### Tests executed
+
+See [TESTING_REPORT.md](TESTING_REPORT.md#phase-3--offline-api-tests--2026-12-14).
+**406/406 backend tests pass offline** (no network, mocked Gemini, synthetic
+data); Supabase migration tests 106/106; frontend lint clean and build OK;
+the backend starts with the real `.env` and `/ready` is 200.
+
+### Fixed during the phase
+
+- Monthly salary values lost their trailing zeros (`37500` → `"375"`).
+- `google-genai` uses `httpx2`, so Gemini timeouts would have been 500s;
+  both libraries' errors are now handled and blocked in tests.
+- Voice salary values are whole numbers (`450000`, not `450000.0`).
+- Swagger now documents 403/503 on every private route and 429 on parsing.
+
+### Live verification (2026-12-14, user-approved, run once)
+
+- `backend/scripts/verify_api.py` against project `bmaclttadutadjsmdcgd`:
+  **75 passed, 0 failed**. Two temporary `@example.com` users and fabricated
+  data; no Gemini calls. Cross-user attempts on every id-based endpoint got
+  404, and the other user's data was unchanged.
+- Independent read-only check before and after: 0 auth users, 0 rows in all 8
+  tables, 0 files in `resumes`, identical before and after. The API log shows
+  66 requests, no 5xx, no secrets, and no `generate-answer` call.
+  Details: [TESTING_REPORT.md](TESTING_REPORT.md#phase-3--live-api-verification--2026-12-14).
+
+### Gemini model check (2026-12-14, read-only)
+
+- Official docs: `gemini-3.5-flash` (our `GEMINI_MODEL`) was deprecated on
+  2026-10-08 and is automatically routed to `gemini-3.6-flash` (Stable,
+  Google's named replacement; no shutdown date). Configuration not changed.
+- The exact request payloads were captured offline (mock transport, fake key,
+  fabricated profile) and reviewed by the user before any real call.
+
+### Real Gemini test (2026-12-14, user-approved) — unresolved
+
+- Approved: exactly 3 calls to `gemini-3.6-flash` (model passed only to the
+  test script) with the three reviewed fabricated payloads, no Supabase.
+- **Call 1 (`analyze-question`) failed: Google returned HTTP 504
+  `DEADLINE_EXCEEDED` after 44.5 s** (our 45 s deadline). The API answered
+  504 `upstream_timeout` as designed, with no retry. Calls 2 and 3 were not
+  sent (stop-on-error condition). No tokens were reported.
+- **Real Gemini answer generation has therefore not been verified.** All AI
+  behaviour is covered only by the offline tests with a mocked Gemini.
+- Google's official status page (aistudio.google.com/status, read 2026-12-15)
+  showed "All Systems Operational" and "No issues recorded on this day" for
+  2026-12-14 in the free-tier view; the latest listed incident was on
+  2026-10-30. The page notes that free-tier requests use "sheddable" capacity,
+  which may explain a timeout without a declared incident (not proven; the
+  key's tier is not yet confirmed).
+- Carried forward as Known Issue #18 (re-test in Phase 7, or earlier with
+  approval).
+
+### Phase 3 result
+
+Committed locally (not pushed). Push to GitHub only after the user's approval.
