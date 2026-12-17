@@ -15,7 +15,14 @@ dictate answers by voice. You always review the form and submit it yourself.
 > implemented and verified against the live Supabase project: the sign-in
 > check script (`verify_auth`) passed 30/30 and the browser check of the web
 > app passed 45/45. A walkthrough with a real inbox is still pending
-> (optional). See [docs/PROGRESS.md](docs/PROGRESS.md).
+> (optional). Phase 5 (profile management: personal information, education,
+> work experience, skills, salary and notice period, job preferences, links
+> and profile completion) is implemented and passes its offline tests. Its
+> live browser check was run once: 304 checks passed and 1 failed. The failed
+> check found 32 background reads without a recorded browser response; the
+> suspected cause, slow profile completion reads, is not proven (Known Issue
+> #27). See [docs/PROGRESS.md](docs/PROGRESS.md) and
+> [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md#phase-5--live-browser-check--2026-12-17).
 
 ## Repository layout
 

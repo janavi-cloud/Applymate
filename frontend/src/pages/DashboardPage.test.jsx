@@ -29,6 +29,19 @@ describe('DashboardPage', () => {
     expect(new Set(requests.map((r) => r.key))).toEqual(new Set(['GET /api/profile/me', 'GET /api/dashboard/stats']))
   })
 
+  it('links to the profile pages: Edit profile and each missing item (C-5)', async () => {
+    installFakeBackend()
+    renderApp('/dashboard', { session: fakeSession() })
+    const profile = (await screen.findByRole('heading', { name: 'Your profile' })).closest('section')
+    expect((await within(profile).findByRole('link', { name: 'Edit profile' })).getAttribute('href')).toBe('/profile')
+    const completion = screen.getByRole('heading', { name: 'Profile completion' }).closest('section')
+    expect((await within(completion).findByRole('link', { name: 'Phone number' })).getAttribute('href')).toBe('/profile#phone')
+    expect(within(completion).getByRole('link', { name: 'At least one skill' }).getAttribute('href')).toBe('/profile/skills')
+    const nav = screen.getByRole('navigation', { name: 'Main' })
+    expect(within(nav).getByRole('link', { name: 'Dashboard' }).getAttribute('aria-current')).toBe('page')
+    expect(within(nav).getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/profile')
+  })
+
   it('shows the user’s email in the header', async () => {
     installFakeBackend()
     renderApp('/dashboard', { session: fakeSession() })

@@ -40,6 +40,17 @@ shows the sign-in page with "Your session has ended". Error messages shown to
 the user end with the response's `request_id` as "(Reference: …)", which
 matches the API log line. The app never sends a `user_id`.
 
+**How the profile pages use this (Phase 5).** The profile pages use only the
+endpoints below: `GET/PUT /api/profile/me` and `/api/profile/preferences`
+(sending only the fields that changed; `null` clears a field, `[]` clears a
+list), `GET/POST /api/education|experience|skills` and
+`PUT/DELETE /api/education|experience|skills/{id}` (an edit sends every
+editable field, so the experience dates are always checked together), and
+`GET /api/dashboard/stats` for the completion percentage. 422 errors are shown
+under the field named in `loc`; checks across fields (`loc: ["body"]`) and
+"A value breaks a data rule" above the form; a 409 for a duplicate skill under
+the skill name; a 404 on edit or delete as "This entry no longer exists".
+
 ### Your data only
 
 Every query runs **as the signed-in user** (their token is passed to Supabase,
@@ -209,6 +220,11 @@ Dashboard stats return `applications` (`total`, `submitted`, `by_status`,
 selection), `recent_applications` (5), `upcoming_follow_ups` (5, open
 applications only) and `profile_completion` (`percent`, `completed`, `total`,
 `missing` field names).
+
+The `missing` labels are part of the contract with the web app: since Phase 5
+each label links to the page where it is fixed (the map is
+`COMPLETION_LINKS` in `frontend/src/utils/profileOptions.js`). Changing a
+label's text means updating that map; an unknown label is shown as plain text.
 
 ## Autofill (used by the extension in Phase 10–11)
 

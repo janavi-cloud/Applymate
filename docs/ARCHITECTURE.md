@@ -79,22 +79,56 @@
 | `/auth/confirm` | Checks an email link | Everyone |
 | `/reset-password` | Choose a new password (only right after a reset link) | Signed in by a reset link |
 | `/dashboard` | Welcome, profile, profile completion | Signed in |
+| `/profile` | My profile: personal information, salary and notice period, links | Signed in |
+| `/profile/education`, `/profile/experience`, `/profile/skills` | Add, edit and delete records | Signed in |
+| `/profile/preferences` | Job preferences | Signed in |
 | `/setup` | Setup check | Development builds only |
+
+## Profile pages in the web app (Phase 5)
+
+- **All data through FastAPI.** The profile pages call only the Phase 3
+  endpoints (`/api/profile/me`, `/api/profile/preferences`, `/api/education`,
+  `/api/experience`, `/api/skills`, `/api/dashboard/stats`), through
+  `services/profileService.js` and the API client, which adds the user's
+  access token. The browser never reads or writes Supabase tables directly;
+  the backend scopes every query to the token's user and RLS applies as well.
+- **Nothing identifies the user in a request body.** Each endpoint accepts
+  only the fields its form edits (an allow-list in `profileService.js`); the
+  API refuses unknown fields too.
+- **Partial updates.** Profile and preference forms send only the fields that
+  changed; record edits send every editable field (so the experience dates
+  are checked together). Lists reload from the API after every change.
+- **Completion** comes from `GET /api/dashboard/stats` (never computed in the
+  browser). Missing items link to where they are fixed, by their label.
+- **Unsaved changes** (`hooks/useUnsavedChangesGuard.js` in `AppLayout`):
+  forms report unsaved edits; in-app links, back/forward and Sign out then ask
+  "Leave without saving?", and reloading or closing the tab shows the
+  browser's own warning.
+- **Contact email:** the profile's email is the contact address used in
+  applications. It is separate from the sign-in email, which the profile
+  pages never change.
 
 ## Frontend layout (`frontend/src/`)
 
 ```text
 main.jsx, router.jsx, routes.jsx   app start; route table (shared with tests)
-context/        AuthProvider and its context
-hooks/          useAuth, useForm, useApiResource
+context/        AuthProvider and its context; unsavedChanges (forms report unsaved edits)
+hooks/          useAuth, useForm, useApiResource, useRecordList (list + add/edit/delete),
+                useUnsavedChangesGuard, useHashFocus
 services/       supabaseClient, authService (all Supabase Auth calls), authErrors
                 (safe messages), passwordRecovery (reset flag), api (Axios),
-                systemStatus (setup page)
-utils/          validation (form rules), redirect (safe ?next=)
-components/     route guards, form fields, alerts, buttons, loaders
-layouts/        AuthLayout (auth pages), AppLayout (signed-in shell, replaced in Phase 9)
-pages/          one file per route
-test/           test setup (network blocked), fake Supabase, fake API, render helper
+                systemStatus (setup page), profileService (all profile API calls),
+                apiErrors (API errors to field messages)
+utils/          validation (form rules), redirect (safe ?next=), profileValidation,
+                profileFormat (money, dates, form <-> API values), profileOptions
+components/     route guards, form fields (input, select, textarea, checkbox,
+                checkbox group, list), alerts, buttons, loaders, RecordList,
+                ProfileCompletion, confirm and unsaved-changes prompts
+layouts/        AuthLayout (auth pages), AppLayout (signed-in shell, replaced in Phase 9),
+                ProfileLayout (profile section navigation and completion meter)
+pages/          one file per route; pages/profile/ for the profile pages and their forms
+test/           test setup (network blocked), fake Supabase, fake API (stateful
+                profile API per user), render helper
 ```
 
 ## Backend layout (`backend/app/`)

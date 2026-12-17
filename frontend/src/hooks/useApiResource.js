@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api, describeApiError } from '../services/api'
 
-/** Loads `GET path` from the backend: { status: 'loading' | 'ready' | 'error', data, error, reload }. */
+/**
+ * Loads `GET path` from the backend: { status: 'loading' | 'ready' | 'error', data, error, reload, refresh }.
+ * `reload()` shows the loading state again (after an error); `refresh()` keeps
+ * the current data on screen until the new data arrives (after a save).
+ */
 export function useApiResource(path) {
   const [state, setState] = useState({ status: 'loading', data: null, error: null })
   const [attempt, setAttempt] = useState(0)
@@ -26,5 +30,9 @@ export function useApiResource(path) {
     setAttempt((count) => count + 1)
   }, [])
 
-  return { ...state, reload }
+  const refresh = useCallback(() => {
+    setAttempt((count) => count + 1)
+  }, [])
+
+  return { ...state, reload, refresh }
 }

@@ -5,8 +5,8 @@
 | 1 | Project initialization | **Complete and verified** (pushed to GitHub) |
 | 2 | Supabase database design | **Complete and verified** (applied via Supabase CLI; 106/106 offline, 57/57 live; pushed to GitHub) |
 | 3 | FastAPI backend | **Implemented and verified** (406/406 offline, 75/75 live API security test); pushed to GitHub (`6f8f737`). **Open:** real Gemini answer generation not verified (first real call timed out, HTTP 504) ([PHASE_3_PLAN.md](PHASE_3_PLAN.md)) |
-| 4 | Authentication | **Implemented and verified** (235/235 frontend tests offline; live: `verify_auth.py` 30/30 on its second run, browser check 45/45). Inbox walkthrough pending; not committed ([PHASE_4_PLAN.md](PHASE_4_PLAN.md)) |
-| 5 | Profile dashboard | Not started |
+| 4 | Authentication | **Implemented and verified** (235/235 frontend tests offline; live: `verify_auth.py` 30/30 on its second run, browser check 45/45); pushed to GitHub (`0124333`). Inbox walkthrough pending (optional) ([PHASE_4_PLAN.md](PHASE_4_PLAN.md)) |
+| 5 | Profile dashboard | **Implemented, verified offline** (369/369 frontend tests, lint, build, backend 406/406, migrations 106/106, secret scans clean). **Live browser check run once: 304 passed, 1 failed** (browser traffic check: 32 background reads without a recorded response; suspected cause slow completion reads, not proven). Not committed ([PHASE_5_PLAN.md](PHASE_5_PLAN.md)) |
 | 6 | Resume parser | Not started |
 | 7 | Gemini integration | Not started |
 | 8 | Voice assistant | Not started |
@@ -407,8 +407,140 @@ Each run below was approved separately and run once; details in
   the API log has 11. No request failed and no check failed. The cause has not
   been determined.
 
+### Afterwards
+
+- The user reviewed the results; Phase 4 was committed and pushed to `main`
+  as `0124333` with approval.
+- Still optional, only when the user asks: the walkthrough with a real inbox.
+
+---
+
+## Phase 5 — User profile management (plan 2026-12-15, built 2026-12-17)
+
+### Planning
+
+- Plan: [PHASE_5_PLAN.md](PHASE_5_PLAN.md). Approved with the recommended
+  decisions D1–D11 and these conditions: the contact email stays separate
+  from the sign-in email (D6); unsaved-change warnings for both browser and
+  in-app navigation (D9); no `user_id` from the browser; Phase 4 behaviour
+  kept; reuse of existing APIs, tables and components; no backend, schema,
+  migration, `.env`, dependency or configuration changes without separate
+  approval; no Gemini, email, Docker or deployment; no live browser check,
+  commit or push without separate approval.
+
+### Built (frontend only)
+
+- **Pages** (all signed-in only, under `/profile`): My profile with three
+  cards saved separately (personal information, salary and notice period,
+  links), education, work experience, technical skills and job preferences.
+  A profile layout with the completion meter and section links; the header
+  has Dashboard and Profile links.
+- **Saving:** the profile and preferences send only the fields that changed
+  (clearing a field sends `null`); education, experience and skills can be
+  added, edited and deleted (delete asks first). Each save reloads the list
+  and the completion percentage from the API.
+- **Completion:** the dashboard and the profile pages show the API's
+  percentage; each missing item links to where it is fixed (the resume item
+  has no link until Phase 6, so the maximum today is 93%).
+- **Validation:** the browser checks every form against the API's limits,
+  plus three stricter rules (D7, D8: full name, phone 7–15 digits, end date
+  for a past job). API errors (422, 409, 404) are shown on the right field
+  in plain words, with the reference id where useful.
+- **Contact email (D6):** the profile email is the contact email for
+  applications; the page shows the sign-in email and never changes it (no
+  call to Supabase's `updateUser`; a test checks the source).
+- **Unsaved changes (D9, condition 2):** leaving a page with unsaved changes
+  through an in-app link, Back/Forward or Sign out asks "Stay on this page" or
+  "Leave without saving"; reloading or closing the tab shows the browser's
+  own warning. Links to a field on the same page are not held.
+- **Data isolation:** every request goes through the existing API client with
+  the user's token; the profile service sends only the fields allowed for
+  each endpoint (never a `user_id` or record id in a body); saved links are
+  opened only if they start with `http(s)://`; no profile value is written to
+  the console or to browser storage.
+- **Reused:** the Phase 3 endpoints, the Phase 4 API client (token, one
+  refresh and retry on 401), `useApiResource`, `useForm`, `FormField`,
+  `SubmitButton`, `Alert` and the route guards. The Phase 4 additions are
+  additive; Phase 4 tests pass unchanged.
+- Not changed: `backend/`, `supabase/`, `chrome-extension/`, `.env` files,
+  `package.json` and the lock file, Vite and ESLint config. No new dependency.
+
+### Tests executed (offline)
+
+See [TESTING_REPORT.md](TESTING_REPORT.md#phase-5--offline-tests--2026-12-17).
+Frontend 369/369 in 34 files (235 from Phase 4 plus 134 new) on four full
+runs after the last source change, with no warnings; lint clean; build OK (682.11 kB, Known
+Issue #4); backend 406/406; Supabase migrations 106/106; `git diff --check`
+clean; working tree and bundle secret scans clean.
+
+### Fixed during the phase
+
+- The Phase 4 source scan ("no app source sends a `user_id`") failed on the
+  first profile service, which listed `user_id` among refused fields. It now
+  uses a list of allowed fields per endpoint.
+- A real bug found by the tests: after saving a work experience entry,
+  leaving the page still asked about unsaved changes, because the form
+  reported "saved" one render too late. The guard now reads a ref, and forms
+  report changes in layout effects.
+- Focus on the first field with a server error failed in 1 of 3 runs, because
+  the form was still disabled; focus now moves after it is enabled again.
+- Accessibility: the tag list's text box and its list had the same name;
+  cancelling a delete now returns focus to that entry's Delete button.
+
+### Differences from the plan
+
+Listed in [PHASE_5_PLAN.md §12](PHASE_5_PLAN.md#12-as-built). The main one:
+D9 now also asks before in-app navigation, Back/Forward and Sign out, as the
+approval required (the plan had left in-app prompts for Phase 9).
+
+### Live verification (2026-12-17, user-approved, run once)
+
+Details in [TESTING_REPORT.md](TESTING_REPORT.md#phase-5--live-browser-check--2026-12-17).
+The local API and Vite dev server ran against the live Supabase project, with
+headless Edge and two temporary, pre-confirmed `@example.com` users. Three
+rehearsals against fakes came first; the third passed 305/305.
+
+- **Result: 304 passed, 1 failed.** The test was not re-run.
+- **Passed:** add, edit, delete and save in all five sections (personal
+  information, education, work experience, skills, job preferences),
+  including clearing a field and a list; values kept after reloading and
+  after signing out and in again; the duplicate skill refused by the API
+  (409); the unsaved-changes prompt; completion 13% → 93% with working
+  links on the dashboard.
+- **Contact email (D6):** changing the contact email left the Supabase
+  sign-in email unchanged (read-only admin check, twice).
+- **Data isolation:** user B saw none of user A's data on any page, and all
+  8 attempts from user B's session to change or delete user A's entries by
+  id returned 404. A read-only database check confirmed user A's data
+  unchanged and no rows for user B beyond the sign-up profile.
+- **Failed:** the browser traffic check. 32 background reads (31 ×
+  `GET /api/dashboard/stats`, 1 × `GET /api/profile/me`) had no recorded
+  response. The API log shows 11 never reached the API, 16 completed with
+  HTTP 200 after the browser had closed the connection, and 5 were sent back
+  but not recorded by the browser. Suspected cause: slow background
+  completion reads (median 1.25 s live) still in progress when the test
+  moved on; **not proven**. Not a server failure: no 5xx or error lines in
+  the API log.
+- **Snapshots:** before and after identical and empty (0 auth users, 0 rows
+  in all 8 tables, 0 Storage files).
+- **Clean-up:** both users and all their data deleted; the Edge profile
+  deleted; the local servers stopped.
+- No email, Gemini call, schema, migration or project-setting change.
+- New known issues: #27 slow completion reads, #28 sign-in returns to the
+  previous user's last protected page, #29 cosmetic scroll arrows on the
+  profile section tabs.
+
+### Review (2026-12-17)
+
+- The user reviewed the live results, including the failed traffic check.
+  Its cause is still not proven.
+- A read-only code review of Phase 5 found no critical or security issues.
+- `README.md` and `PHASE_5_PLAN.md` now show the live result (304 passed,
+  1 failed) instead of "not run yet".
+- Optional follow-ups for Known Issues #27, #28 and #29 were not
+  implemented; the three issues stay open. No application code changed.
+
 ### Waiting for the user
 
-1. Review of the live results and the corrections above.
-2. Later, when asked: the walkthrough with a real inbox.
-3. Approve the commit and push.
+1. Approve the commit of Phase 5.
+2. After the commit, approve the push.

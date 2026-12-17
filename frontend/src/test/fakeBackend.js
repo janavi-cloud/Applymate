@@ -40,16 +40,20 @@ const DEFAULT_ROUTES = {
 
 /**
  * Installs the fake backend. `routes` maps "METHOD /path" to (config) => reply
- * ({ status, data, headers }) or a promise of one. Returns the list of requests made.
+ * ({ status, data, headers }) or a promise of one. `fallback(config, key)`, if
+ * given, answers requests no route matches (e.g. paths with record ids) and
+ * returns a reply or null. Returns the list of requests made.
  */
-export function installFakeBackend(routes = {}) {
+export function installFakeBackend(routes = {}, { fallback = null } = {}) {
   const requests = []
   const table = { ...DEFAULT_ROUTES, ...routes }
   api.defaults.adapter = async (config) => {
     const key = `${config.method.toUpperCase()} ${config.url}`
     requests.push({ key, authorization: config.headers.Authorization ?? null, data: config.data ?? null })
     const handler = table[key]
-    const reply = handler ? await handler(config) : { status: 404, data: { detail: 'Not found', code: 'not_found' } }
+    let reply = handler ? await handler(config) : null
+    if (!handler && fallback) reply = await fallback(config, key)
+    reply ??= { status: 404, data: { detail: 'Not found', code: 'not_found' } }
     const response = { data: reply.data ?? {}, status: reply.status, statusText: '', headers: reply.headers ?? {}, config }
     if (config.validateStatus(response.status)) return response
     throw new AxiosError(`Request failed with status code ${reply.status}`, 'ERR_BAD_REQUEST', config, {}, response)

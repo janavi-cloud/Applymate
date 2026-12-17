@@ -501,3 +501,196 @@ In live check 2 the browser recorded 12 `GET /api/dashboard/stats` requests,
 but the API log has 11 lines for that path (`/api/profile/me`: 12 and 12). No
 request had an error status and no check failed. **The cause has not been
 determined.** It was not investigated with further live runs.
+
+## Phase 5 — offline tests — 2026-12-17
+
+Nothing in this section touched the live Supabase project, Gemini or any
+email address. No package was installed or upgraded. The live browser check
+(PHASE_5_PLAN §6.5) was run afterwards, once, with approval: see
+[Phase 5 — live browser check](#phase-5--live-browser-check--2026-12-17).
+
+### Frontend tests
+
+Command: `cd frontend; npm test` (`vitest run`), with the same offline setup as
+Phase 4 (network blocked, fake `supabase.auth`, in-memory Axios adapter, real
+routes in React StrictMode). The profile pages are tested against
+`test/fakeProfileApi.js`, an in-memory fake of the profile, preferences,
+record and stats endpoints that keeps each user's data apart by access token
+and answers with the API's status codes and 422/409/404 shapes.
+
+**Result: 369 passed, 0 failed** in 34 files (the 235 Phase 4 tests plus 134
+new), on four full runs after the last source change, with no warnings
+and no console output.
+
+| File | Tests | Covers (plan §6 case ids) |
+| --- | --- | --- |
+| `utils/profileValidation.test.js` | 18 | Each rule at, below and above its limit: name, phone (7–15 digits), email, URLs, money (12+2 digits), years, notice period, currency, graduation year, CGPA, dates, duplicate skill, list items (C-9) |
+| `utils/profileFormat.test.js` | 11 | Indian grouping (₹4,50,000), LPA hint, other currencies, month and date ranges ("– Present"), form ↔ API values, changed-field diff, record bodies, safe links only for http(s) (C-10) |
+| `services/apiErrors.test.js` | 20 | Every 422 error type to a plain message on the right field; checks across fields and the database-rule 422 above the form; 409 on the skill name; reference id kept (C-8) |
+| `services/profileService.test.js` | 3 | Method, path and body of every call with the token; only allowed fields can be sent; only the three record kinds; ids URL-encoded (C-11) |
+| `hooks/useForm.test.jsx` | 4 | Phase 4 behaviour unchanged; checkboxes and lists; dirty state; `reset`; server errors with focus (C-7) |
+| `components/formControls.test.jsx` | 10 | Select and textarea fields, required marker, checkbox, checkbox group, tag list (Enter, limits, duplicates, 20 items, remove), inline confirm (C-6) |
+| `components/ProfileCompletion.test.jsx` | 6 | 14 links and the resume item without a link; unknown label as plain text; complete state; progress bar value and clamping; compact meter; loading and error (C-1…C-4) |
+| `pages/DashboardPage.test.jsx` | 9 | Phase 4 tests unchanged, plus "Edit profile", missing items as links and the current page in the main navigation (C-5) |
+| `pages/profile/ProfilePage.test.jsx` | 15 | P-1…P-14: loading and load error with Try again, only changed fields sent and completion refreshed, nothing sent when nothing changed, clearing a field sends `null`, browser checks with focus, API error under its field, rupee/LPA and other-currency hints, a saved currency not in the list, `#field` links (unknown hashes ignored), no double save, saved links opened safely and a `javascript:` address not linked (SEC-6); contact email changed without touching the sign-in email (D6) |
+| `pages/profile/EducationPage.test.jsx` | 10 | E-1…E-8: empty state, add with only the filled fields, browser checks, edit sending every field, delete only after confirming (Cancel returns focus to Delete; after deleting, focus moves to the heading), an entry already deleted elsewhere (on delete and on edit), server order; discard prompt for an open form |
+| `pages/profile/ExperiencePage.test.jsx` | 9 | X-1…X-8: current job without an end date, end date before the start date, end date needed for a past job (D7), dates sent together on edit, past job made current, cross-field and database-rule API errors in plain words (values kept), hint for freshers; summary line of each job |
+| `pages/profile/SkillsPage.test.jsx` | 7 | S-1…S-6: add under its category, duplicate caught before sending, the API's 409 under the field, edit (also keeping its own name), delete after confirming, no category listed under "Other", last |
+| `pages/profile/PreferencesPage.test.jsx` | 6 | R-1…R-7: empty for a new user and created on first save, duplicate and 21st role refused, clearing a list, work modes, employment types and salary, salary in the profile's currency; a role typed but not added stops the save with a message |
+| `test/unsavedChanges.test.jsx` | 7 | Condition 2 (D9): in-app link, Back button, browser warning on reload or close, Sign out, same-page section link not blocked, no prompt when nothing changed, an open record form |
+| `test/profileJourney.test.jsx` | 2 | J-1…J-4: fill every section, reload, sign out and in again (same data); a second user on the same browser sees none of it and gets 404 when changing the first user's entry by id; SEC-3 (each request with the signed-in user's token), SEC-4 (bodies hold only form fields), SEC-5 (nothing in browser storage), SEC-8 (no profile values in the console); SEC-7 (signed-out visitor sent to sign in, no API call) |
+| `test/profileSecurity.test.js` | 5 | Source scans: no table or storage access from the browser (SEC-1), no raw HTML or `eval` (SEC-2), no `updateUser` in profile code (D6), no console or browser storage in profile code |
+
+The existing Phase 4 test "no app source sends a `user_id`" also covers all
+new files.
+
+### Regression gates
+
+| Check | Result |
+| --- | --- |
+| `frontend` `npm run lint` | 0 problems |
+| `frontend` `npm run build` | Built: 682.11 kB JS (201.75 kB gzip), 20.45 kB CSS; chunk > 500 kB notice (Known Issue #4; was 631.89 kB) |
+| Backend `pytest` (backend unchanged) | 406 passed, 0 failed |
+| `supabase/tests` `npm test` (migrations unchanged) | 106 passed, 0 failed |
+| `git diff --check` | Clean |
+| Secret scan of `frontend/dist` | Publishable key and Supabase URL present (expected); secret key, Gemini key and key-shaped strings absent |
+| Secret scan of every changed or untracked file (63 files, after the documentation updates) | No real key values, no key patterns, no sensitive file names |
+| Files outside the plan | None changed under `backend/`, `supabase/`, `chrome-extension/`; `package.json`, the lock file and the Vite and ESLint config unchanged; both `.env` files last changed 2026-12-14 (before Phase 5) |
+
+### Problems found by the tests and fixed
+
+| Problem | Fix |
+| --- | --- |
+| The Phase 4 source scan failed: the first profile service listed `user_id` in a list of refused fields | Each endpoint now has a list of allowed fields instead (stronger) |
+| After saving a work experience entry, leaving the page still asked about unsaved changes: the form reported "saved" one render too late | The navigation guard reads the current state from a ref, and forms report changes in layout effects |
+| Focus on the first field with a server error failed in 1 of 3 runs (the form was still disabled) | Focus moves in a layout effect, after the form is enabled again |
+| The tag list's text box and its list had the same accessible name | The list is named "… added" |
+
+## Phase 5 — live browser check — 2026-12-17
+
+Approved by the user to run exactly once (PHASE_5_PLAN §6.5) and run once.
+
+**Result: 304 passed, 1 failed.** The one failure is the browser traffic
+check "Every API and Supabase request got a response": 32 requests had no
+recorded response (details below). Every other check passed. The test was not
+re-run.
+
+### Setup
+
+- The local API (`uvicorn`, `127.0.0.1:8000`) and the Vite dev server
+  (`localhost:5173`) against the live Supabase project. Both were started for
+  this run and stopped afterwards.
+- Headless Microsoft Edge driven over the DevTools protocol by a script in
+  the session scratchpad (not committed), as in Phase 4. Gemini hosts were
+  blocked in the browser.
+- Two temporary users, `applymate-profile-test-<run>-a@example.com` and
+  `…-b@example.com`, created already confirmed with the server-only admin API
+  (`create_user` with `email_confirm`, as `verify_api.py` does). That call
+  sends no email; the Register, Forgot password and Resend forms were never
+  submitted.
+- Synthetic data only: made-up names, institutions and companies,
+  `example.com` addresses and a 555-01xx phone number.
+- Any failed check would stop the browser steps; clean-up always runs.
+
+### Rehearsals before the live run (fakes only)
+
+The same script against a second Vite server (port 5174), the real FastAPI
+app with the test fake database and locally signed tokens, and a fake
+Supabase Auth. Nothing live was contacted.
+
+| Rehearsal | Result |
+| --- | --- |
+| 1 | Stopped after 261 passed. The script expected user B to land on the dashboard, but the sign-in page keeps `?next=` of the page user A signed out from (Phase 4 behaviour; Known Issue #28). The script now accepts the landing page and then opens the dashboard |
+| 2 | Stopped after 277 passed. The "no user A data" check matched user A's location "Bengaluru" in the page's own hint ("like Bengaluru or Remote (India)"), not in user A's data. User A's location is now a name unique to the run |
+| 3 | **305 passed, 0 failed**; 0 email-sending calls, 0 Gemini calls, 0 users and 0 rows left |
+
+The rehearsals changed only the test script, not the app.
+
+### Results by section
+
+| Section | Passed | Failed | Verified |
+| --- | --- | --- | --- |
+| Before starting | 4 | 0 | Web app and API use the same Supabase project; the web app calls the local API; API `/ready` 200 |
+| Temporary users | 3 | 0 | Users A and B created already confirmed (no email); Edge started |
+| Signed out | 4 | 0 | `/profile` and `/dashboard` send you to sign in (`?next=`); no API request while signed out |
+| User A: new-user dashboard | 10 | 0 | 13% (2 of 15); the 13 missing items listed; each of the 12 profile items links to where it is fixed; the resume item has no link and says upload isn't available yet; "Edit profile" links to `/profile`; the "Phone number" link opens `/profile#phone` with that field focused |
+| User A: My profile | 30 | 0 | Personal information, salary and links each saved with their message; one `PUT /api/profile/me` per save; "4.5 LPA" hint; saved link opens in a new tab with `rel="noopener noreferrer"`; completion 13% → 67%; contact email changed while the Supabase sign-in email stayed the same (read-only admin check) |
+| User A: education | 22 | 0 | Empty state; two entries added; latest graduation first; 73% |
+| User A: work experience | 24 | 0 | Current job without an end date and a past job added; "– Present" shown; 80% |
+| User A: skills | 37 | 0 | Three skills added and grouped by category; 87%; a duplicate "Python" saved from a second tab that still showed the old list was refused by the API (409), sent once, with the message on the Skill field; Cancel asked before discarding |
+| User A: job preferences | 18 | 0 | Roles, locations, work modes, employment type and salary (labelled INR) saved; 93% |
+| User A: dashboard after filling | 4 | 0 | 14 of 15 complete, 93%; only "An uploaded resume" left, without a link |
+| User A: unsaved changes | 17 | 0 | Leaving My profile with an edit showed the prompt; "Stay on this page" kept the typed value; "Leave without saving" left and saved nothing; the saved value was unchanged |
+| User A: reload | 10 | 0 | After reloading, every value on all five pages was the same |
+| User A: edit, delete and clear | 45 | 0 | One education, work experience and skill entry edited and one of each deleted (each delete asked first); the portfolio address and the location list cleared; still 93% |
+| User A: sign out and in again | 21 | 0 | Sign out removed the saved session; the Back button showed no profile data; after signing in again every edited value was there and the deleted entries were gone |
+| User B: sees none of user A's data | 22 | 0 | User B's own name and email, every other field empty; empty lists on all five pages; none of user A's values in the text or fields of any page |
+| User B: cannot change user A's data | 11 | 0 | All 8 attempts from user B's session to change (`PUT`) or delete (`DELETE`) user A's education, experience and skill entries by id returned 404; user B's own lists stayed empty |
+| Database check (read-only, before clean-up) | 9 | 0 | User A's saved and edited values in Supabase and unchanged by user B's attempts; contact email separate from the unchanged sign-in email; user B has only the sign-up profile row; no Storage files |
+| Browser traffic and errors | 5 | **1** | Only the app, the local API and Supabase contacted; Supabase only under `/auth/v1/` (no `/rest/v1/` or `/storage/v1/` from the browser); the only refusals were the intended 1 × 409 and 8 × 404; no console errors or warnings, exceptions, dialogs or blocked requests. **Failed:** 32 requests without a recorded response |
+| Clean-up | 8 | 0 | Both users deleted; no rows in the 8 tables and no Storage files for either; no user of the run left in Supabase Auth; Edge profile with the session deleted |
+
+The full line-by-line output was kept in the session scratchpad (not committed).
+
+### The failed check: 32 requests without a recorded response
+
+The browser recorded 71 `GET /api/dashboard/stats` requests (40 with a
+200 response, **31 without**) and 36 `GET /api/profile/me` (35 with a 200
+response, **1 without**). It reported none of them as canceled or failed.
+All 32 were background reads; no save is among them. For every other
+endpoint the browser's request count matches the API log exactly.
+
+The API log has 60 `GET /api/dashboard/stats -> 200` and 36
+`GET /api/profile/me -> 200` lines from the app's request log, and 44 and 36
+lines from uvicorn's access log. Uvicorn 0.56 writes its access line only if
+the client connection is still open when the response starts (checked in its
+source), so a request with an app log line but no access line finished after
+the browser had closed the connection.
+
+| Group | Requests | Evidence |
+| --- | --- | --- |
+| Never reached the API | 11 | 71 stats requests in the browser, 60 in the API log |
+| Completed with HTTP 200 after the browser had closed the connection | 16 | 60 stats lines in the app log, 44 uvicorn access lines |
+| Sent back by the server, but no response recorded by the browser | 5 | 4 stats (44 access lines, 40 recorded responses) and 1 profile (36 access lines, 35 recorded responses) |
+
+**Suspected cause, not proven:** slow background completion reads. Each
+`GET /api/dashboard/stats` took 1189–1832 ms on the server (median 1253 ms)
+in this run, against about 5 ms in the rehearsals. These requests were
+probably still in progress when the test moved on to the next page. The
+browser did not report them as canceled, so this is not proven.
+
+This was not a server failure: the API log has no 5xx responses and no error
+lines. Every completion percentage the test checked on screen
+(13 → 67 → 73 → 80 → 87 → 93%) was shown correctly. Follow-up: Known Issue #27.
+
+### Browser requests
+
+Hosts contacted: the Supabase project, `localhost:5173` and `localhost:8000`.
+Supabase calls from the browser: 3 × `POST /auth/v1/token` (sign-in) and
+2 × `POST /auth/v1/logout`, all successful.
+
+### API server log
+
+185 request lines: 166 × 200, 7 × 201, 3 × 204, 8 × 404 (user B on user
+A's entries), 1 × 409 (the duplicate skill), 0 × 5xx; no error or traceback
+lines. No key values from the `.env` files, no `Bearer` headers, no
+JWT-shaped strings and no email addresses in the log. Passwords never reach
+the API (sign-in goes from the browser to Supabase Auth).
+
+### Snapshots (read-only, counts only)
+
+| Item | Before | After |
+| --- | --- | --- |
+| Auth users (all) | 0 | 0 |
+| Auth users matching test patterns | 0 | 0 |
+| Rows in `profiles`, `education`, `experience`, `skills`, `resumes`, `job_applications`, `application_answers`, `user_preferences` | 0 each | 0 each |
+| Storage folders / files | 0 / 0 | 0 / 0 |
+
+The before and after snapshots are identical and empty.
+
+### Clean-up and safety
+
+- Both temporary users deleted; no rows, Storage files or users of the run
+  left (checked by the script and by the after snapshot).
+- No email was sent, no Gemini call was made, and no schema, migration or
+  project setting was changed. Nothing was deployed.
